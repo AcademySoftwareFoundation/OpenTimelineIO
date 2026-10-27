@@ -7,6 +7,9 @@
 
 import unittest
 import os
+import stat
+import sys
+import zipfile
 import pathlib
 import tempfile
 import zipfile
@@ -102,6 +105,28 @@ class OTIOZTester(unittest.TestCase, otio_test_utils.OTIOAssertions):
             self.assertGreater(size, 1000)
             self.assertFalse(os.path.exists(otioz_path))
 
+
+    @unittest.skipIf(sys.platform == "win32", "no Unix permissions")
+    def test_text_entry_permissions(self):
+        """content.otio and version.txt are written from memory, and must
+        still extract as readable files."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            otioz_path = os.path.join(temp_dir, "perms.otioz")
+            otio.adapters.write_to_file(otio.schema.Timeline(), otioz_path)
+
+            with zipfile.ZipFile(otioz_path) as z:
+                for name in ("content.otio", "version.txt"):
+                    mode = z.getinfo(name).external_attr >> 16
+                    self.assertTrue(stat.S_ISREG(mode), name)
+                    self.assertTrue(mode & stat.S_IRUSR, name)
+
+            extract_path = os.path.join(temp_dir, "extracted")
+            otio.adapters.read_from_file(
+                otioz_path, extract_to_directory=extract_path)
+            content = os.path.join(extract_path, "content.otio")
+            self.assertTrue(os.stat(content).st_mode & stat.S_IRUSR)
+            with open(content) as f:
+                self.assertIn("Timeline", f.read())
 
 if __name__ == "__main__":
     unittest.main()

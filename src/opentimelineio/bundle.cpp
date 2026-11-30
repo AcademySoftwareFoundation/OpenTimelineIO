@@ -5,6 +5,7 @@
 
 #include "opentimelineio/clip.h"
 #include "opentimelineio/externalReference.h"
+#include "opentimelineio/generatorReference.h"
 #include "opentimelineio/imageSequenceReference.h"
 #include "opentimelineio/missingReference.h"
 #include "opentimelineio/stringUtils.h"
@@ -247,9 +248,11 @@ namespace bundle {
                         original_target_url = file_from_url(seq->target_url_for_image_number(0));
                     }
                     
-                    // Handle the policy for this reference
+                    // Handle the policy for this reference; missing and
+                    // generator references have no media, so are kept as is
                     if (ref.second &&
-                        !dynamic_retainer_cast<MissingReference>(ref.second))
+                        !dynamic_retainer_cast<MissingReference>(ref.second) &&
+                        !dynamic_retainer_cast<GeneratorReference>(ref.second))
                     {
                         switch (policy)
                         {

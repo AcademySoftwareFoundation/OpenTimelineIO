@@ -98,7 +98,7 @@ parameters:
 *documentation*:
 
 ```
-None
+An item in a timeline, with an optional source range, effects, and markers.
 ```
 
 parameters:

@@ -626,6 +626,9 @@ An object that can be composed within a :class:`~Composition` (such as :class:`~
     py::class_<Item, Composable, managing_ptr<Item>>(
         m,
         "Item",
+        R"docstring(
+An item in a timeline, with an optional source range, effects, and markers.
+)docstring",
         py::dynamic_attr())
         .def(
             py::init([](std::string                         name,

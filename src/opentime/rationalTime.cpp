@@ -332,24 +332,21 @@ RationalTime::from_time_string(
         return RationalTime::_invalid_time;
     }
 
-    const char* start = time_string.data();
-    const char* end   = start + time_string.length();
-
     // A leading '-' applies to the whole time, as written by to_time_string().
-    // Skip it here, parse the rest as a positive time, and negate the result.
-    const bool is_negative = start < end && *start == '-';
-    if (is_negative)
+    // Parse the rest as a positive time, and negate the result.
+    const bool is_negative = !time_string.empty() && time_string[0] == '-';
+    const std::string unsigned_string = is_negative ? time_string.substr(1)
+                                                    : time_string;
+
+    // A lone '-' is not a time.
+    if (is_negative && unsigned_string.empty())
     {
-        ++start;
-        if (start == end)
-        {
-            set_error(
-                time_string,
-                ErrorStatus::INVALID_TIME_STRING,
-                error_status);
-            return RationalTime::_invalid_time;
-        }
+        set_error(time_string, ErrorStatus::INVALID_TIME_STRING, error_status);
+        return RationalTime::_invalid_time;
     }
+
+    const char* start = unsigned_string.data();
+    const char* end   = start + unsigned_string.length();
 
     char* current        = const_cast<char*>(end);
     char* parse_end      = current;

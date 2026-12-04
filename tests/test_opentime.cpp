@@ -98,6 +98,15 @@ main(int argc, char** argv)
         assertEqual(
             RationalTime(1, 10000000).to_time_string(),
             std::string("00:00:00.0"));
+        assertEqual(
+            RationalTime(99, 1000000).to_time_string(),
+            std::string("00:00:00.000099"));
+        assertEqual(
+            RationalTime(100, 1000000).to_time_string(),
+            std::string("00:00:00.0001"));
+        assertEqual(
+            RationalTime(101, 1000000).to_time_string(),
+            std::string("00:00:00.000101"));
     });
 
     tests.add_test("test_from_time_string", [] {

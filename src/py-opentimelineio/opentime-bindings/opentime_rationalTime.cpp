@@ -86,8 +86,16 @@ void
 opentime_rationalTime_bindings(py::module m)
 {
     py::class_<RationalTime>(m, "RationalTime", R"docstring(
-The RationalTime class represents a measure of time of :math:`rt.value/rt.rate` seconds.
-It can be rescaled into another :class:`~RationalTime`'s rate.
+The RationalTime class represents time using a value and a rate.
+The value is a number of frames or samples, and the rate is the number
+of frames or samples per second. The time in seconds is value divided by rate.
+
+For example, RationalTime(48, 24) represents 48 frames at 24 frames per
+second, or 2 seconds.
+
+It can be rescaled to another rate while representing the same time.
+For example, rescaling RationalTime(48, 24) to a rate of 48 produces
+RationalTime(96, 48), which still represents 2 seconds.
 )docstring")
         .def(py::init<double, double>(), "value"_a = 0, "rate"_a = 1)
         .def("is_invalid_time", &RationalTime::is_invalid_time, R"docstring(

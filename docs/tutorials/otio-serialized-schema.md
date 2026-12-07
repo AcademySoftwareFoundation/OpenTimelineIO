@@ -62,8 +62,32 @@ parameters:
 *documentation*:
 
 ```
-An object that can be composed within a :class:`~Composition` (such as :class:`~Track` or 
-:class:`.Stack`).
+:class:`Composable` is the base class for everything that can be a child of a :class:`~Composition`,
+ including :class:`.Clip`, :class:`.Gap`, :class:`.Transition`, :class:`.Track` and :class:`.Stack`.
+  It is not usually created directly.
+
+A :class:`Composable` belongs to at most one parent at a time.  Adding it to a second 
+:class:`~Composition` raises a ``ValueError``.  Remove it from its current parent first, or add a 
+copy made with :meth:`~SerializableObject.clone`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(name="shot_010")
+    gap = otio.schema.Gap()
+    track = otio.schema.Track(name="V1", children=[clip, gap])
+
+    # Find the composition that holds an object
+    print(clip.parent().name)              # V1
+
+    # Gaps are not visible, so lower tracks show through when flattening
+    print(gap.visible())                   # False
+
+    # Transitions overlap their neighbors instead of adding time to the track
+    print(otio.schema.Transition().overlapping())   # True
 ```
 
 parameters:

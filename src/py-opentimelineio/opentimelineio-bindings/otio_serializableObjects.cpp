@@ -620,7 +620,30 @@ define_items_and_compositions(py::module m)
             "Composable",
             py::dynamic_attr(),
             R"docstring(
-An object that can be composed within a :class:`~Composition` (such as :class:`~Track` or :class:`.Stack`).
+
+:class:`Composable` is the base class for everything that can be a child of a :class:`~Composition`, including :class:`.Clip`, :class:`.Gap`, :class:`.Transition`, :class:`.Track` and :class:`.Stack`.  It is not usually created directly.
+
+A :class:`Composable` belongs to at most one parent at a time.  Adding it to a second :class:`~Composition` raises a ``ValueError``.  Remove it from its current parent first, or add a copy made with :meth:`~SerializableObject.clone`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(name="shot_010")
+    gap = otio.schema.Gap()
+    track = otio.schema.Track(name="V1", children=[clip, gap])
+
+    # Find the composition that holds an object
+    print(clip.parent().name)              # V1
+
+    # Gaps are not visible, so lower tracks show through when flattening
+    print(gap.visible())                   # False
+
+    # Transitions overlap their neighbors instead of adding time to the track
+    print(otio.schema.Transition().overlapping())   # True
+
 )docstring");
 
     py::class_<Item, Composable, managing_ptr<Item>>(
@@ -1088,9 +1111,13 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
             }),
             py::arg_v("name"_a = std::string()),
             py::arg_v("metadata"_a = py::none()))
-        .def("parent", &Composable::parent)
-        .def("visible", &Composable::visible)
-        .def("overlapping", &Composable::overlapping);
+        .def("parent", &Composable::parent, "Return the :class:`~Composition` that contains this object, or ``None`` if it has no parent.")
+        .def("visible", &Composable::visible, R"docstring(Return ``True`` if this object hides the objects beneath it when a :class:`.Stack` is flattened.
+
+The default is ``True``.  :class:`~Item` returns the value of its :attr:`~Item.enabled` property, and :class:`.Gap` always returns ``False``, so a lower track shows through it.)docstring")
+        .def("overlapping", &Composable::overlapping, R"docstring(Return ``True`` if this object overlaps its neighbors in a :class:`.Track` instead of adding to the track's duration.
+
+The default is ``False``.  :class:`.Transition` for example, returns ``True``.)docstring");
 
     auto track_class = py::class_<Track, Composition, managing_ptr<Track>>(
         m,

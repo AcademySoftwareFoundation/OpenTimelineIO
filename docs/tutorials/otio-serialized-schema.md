@@ -117,7 +117,7 @@ parameters:
 *documentation*:
 
 ```
-None
+A reference to media used by a clip, with an optional available time range and spatial image bounds.
 ```
 
 parameters:

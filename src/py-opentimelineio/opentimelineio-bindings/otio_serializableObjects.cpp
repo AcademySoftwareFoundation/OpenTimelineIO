@@ -650,7 +650,42 @@ Sample Code:
         m,
         "Item",
         R"docstring(
-An item in a timeline, with an optional source range, effects, and markers.
+:class:`Item` is the base class for objects that take up time in a timeline, including :class:`.Clip`, :class:`.Gap`, :class:`.Track` and :class:`.Stack`.  It is not usually created directly.
+
+An item's timing is described by a few related ranges:
+
+* :meth:`available_range` is all of the time the item could use, such as the full length of a clip's media.
+* :attr:`source_range` is the part of that time the item actually uses.  If it is ``None``, the whole available range is used.
+* :meth:`trimmed_range` is the :attr:`source_range` if set, otherwise the :meth:`available_range`.  :meth:`duration` is its length.
+* :meth:`range_in_parent` is where the item sits in its parent's time.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Media that is 240 frames long, starting at frame 1000
+    media = otio.schema.ExternalReference(target_url="shot_010.mov")
+    media.available_range = tr(rt(1000, 24), rt(240, 24))
+    clip = otio.schema.Clip(name="shot_010", media_reference=media)
+
+    # Use 48 frames of the media, starting at frame 1010
+    clip.source_range = tr(rt(1010, 24), rt(48, 24))
+    print(clip.duration())                  # RationalTime(48, 24)
+
+    # Place the clip on a track, after a 24 frame gap
+    gap = otio.schema.Gap(duration=rt(24, 24))
+    track = otio.schema.Track(children=[gap, clip])
+    print(clip.range_in_parent())
+    # TimeRange(RationalTime(24, 24), RationalTime(48, 24))
+
+    # Convert frame 1010 of the clip into the track's time
+    print(clip.transformed_time(rt(1010, 24), track))   # RationalTime(24, 24)
+
 )docstring",
         py::dynamic_attr())
         .def(
@@ -681,53 +716,84 @@ An item in a timeline, with an optional source range, effects, and markers.
             "enabled",
             &Item::enabled,
             &Item::set_enabled,
-            "If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.")
+            "If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.")
         .def_property(
             "source_range",
             &Item::source_range,
-            &Item::set_source_range)
-        .def_property("color", &Item::color, &Item::set_color)
+            &Item::set_source_range,
+            R"docstring(The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
+)docstring")
+        .def_property("color", &Item::color, &Item::set_color, "Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.")
         .def(
             "available_range",
             [](Item* item) {
                 return item->available_range(ErrorStatusHandler());
-            })
+            },
+            "Return all of the time this item could use, as a :class:`~opentimelineio.opentime.TimeRange`.  For a :class:`.Clip` this comes from its media reference, and for a :class:`~Composition` from its children.  Raises ``NotImplementedError`` on a plain :class:`Item`.")
         .def(
             "trimmed_range",
             [](Item* item) {
                 return item->trimmed_range(ErrorStatusHandler());
-            })
+            },
+            "Return the time this item uses: its :attr:`source_range` if set, otherwise its :meth:`available_range`.")
         .def_property_readonly(
             "markers",
-            [](Item* item) { return ((MarkerVectorProxy*) &item->markers()); })
+            [](Item* item) { return ((MarkerVectorProxy*) &item->markers()); },
+            "The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.")
         .def_property_readonly(
             "effects",
-            [](Item* item) { return ((EffectVectorProxy*) &item->effects()); })
+            [](Item* item) { return ((EffectVectorProxy*) &item->effects()); },
+            "The list of ``Effect`` objects applied to this item, such as time warps.")
         .def(
             "duration",
-            [](Item* item) { return item->duration(ErrorStatusHandler()); })
+            [](Item* item) { return item->duration(ErrorStatusHandler()); },
+            "Return the length of :meth:`trimmed_range` as a :class:`~opentimelineio.opentime.RationalTime`.")
         .def(
             "visible_range",
             [](Item* item) {
                 return item->visible_range(ErrorStatusHandler());
-            })
+            },
+            "Return the :meth:`trimmed_range`, extended by any handles needed by a neighboring :class:`.Transition` in the parent.  This is the range of media that must be available to play the item, including its transitions.")
         .def(
             "trimmed_range_in_parent",
             [](Item* item) {
                 return item->trimmed_range_in_parent(ErrorStatusHandler());
-            })
+            },
+            "Return :meth:`range_in_parent`, trimmed to the parent's :attr:`source_range`.  Returns ``None`` if the item is entirely outside it.  Raises :class:`~opentimelineio.exceptions.NotAChildError` if the item has no parent.")
         .def(
             "range_in_parent",
             [](Item* item) {
                 return item->range_in_parent(ErrorStatusHandler());
-            })
+            },
+            "Return where this item sits in its parent's time, as a :class:`~opentimelineio.opentime.TimeRange`.  Raises :class:`~opentimelineio.exceptions.NotAChildError` if the item has no parent.")
         .def(
             "transformed_time",
             [](Item* item, RationalTime t, Item* to_item) {
                 return item->transformed_time(t, to_item, ErrorStatusHandler());
             },
             "time"_a,
-            "to_item"_a)
+            "to_item"_a,
+            "Convert ``time`` from this item's time into the time of ``to_item``.  Both items must be in the same hierarchy.  If ``to_item`` is ``None``, ``time`` is returned unchanged.")
         .def(
             "transformed_time_range",
             [](Item* item, TimeRange time_range, Item* to_item) {
@@ -737,10 +803,11 @@ An item in a timeline, with an optional source range, effects, and markers.
                     ErrorStatusHandler());
             },
             "time_range"_a,
-            "to_item"_a)
+            "to_item"_a,
+            "Convert ``time_range`` from this item's time into the time of ``to_item``.  Only the start time is converted; the duration is unchanged.")
         .def_property_readonly("available_image_bounds", [](Item* item) {
             return item->available_image_bounds(ErrorStatusHandler());
-        });
+        }, "The spatial bounds of this item's image, as a :class:`~opentimelineio.schema.Box2d`.  For a :class:`.Clip` this comes from its media reference.  Raises ``NotImplementedError`` on a plain :class:`Item`.");
 
     auto transition_class =
         py::class_<Transition, Composable, managing_ptr<Transition>>(

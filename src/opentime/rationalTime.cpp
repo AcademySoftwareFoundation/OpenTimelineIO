@@ -630,14 +630,14 @@ RationalTime::to_time_string() const
     // clamp to 2 digits and zero-pad
     std::string seconds_str = string_printf("%02d", (int) intpart);
 
-    // get the fractional component (with enough digits of resolution)
-    std::string microseconds_str = string_printf("%.7g", fractpart);
-
-    // Small fractions can use scientific notation with %g. Only rewrite that
-    // form, keeping the existing maximum of six fractional digits.
-    if (microseconds_str.find('e') != std::string::npos)
+    // %g can use scientific notation below 1e-4. Format those fractions
+    // directly as decimals, keeping the existing six-digit cap.
+    bool const use_fixed = fractpart > 0.0 && fractpart < 1e-4;
+    std::string microseconds_str =
+        string_printf(use_fixed ? "%.7f" : "%.7g", fractpart);
+    if (use_fixed)
     {
-        microseconds_str = string_printf("%.7f", fractpart).substr(0, 8);
+        microseconds_str.resize(8);
         microseconds_str.resize(std::max<std::string::size_type>(
             3,
             microseconds_str.find_last_not_of('0') + 1));

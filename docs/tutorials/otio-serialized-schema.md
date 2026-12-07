@@ -101,9 +101,49 @@ parameters:
 *documentation*:
 
 ```
-Base class for an :class:`~Item` that contains :class:`~Composable`\s.
+:class:`.Composition` is the base class for an :class:`~Item` that contains :class:`~Composable`\s.
 
 Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not used directly.
+
+A :class:`Composition` behaves like a Python list of its children: it supports ``len()``, indexing, 
+slicing, iteration, ``in``, ``append()``, ``extend()``, ``insert()``, ``pop()`` and ``del``.  Each 
+child can belong to only one :class:`Composition` at a time (see :class:`~Composable`).
+
+Subclasses decide how children are laid out in time.  A :class:`.Track` plays its children one after
+ another, and a :class:`.Stack` layers them on top of each other.  The range methods, such as 
+:meth:`range_of_child_at_index` and :meth:`range_of_all_children`, raise ``NotImplementedError`` on 
+a plain :class:`Composition`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps
+    shot_a = otio.schema.Clip(name="shot_010")
+    shot_a.source_range = tr(rt(0, 24), rt(48, 24))
+    shot_b = otio.schema.Clip(name="shot_020")
+    shot_b.source_range = tr(rt(0, 24), rt(24, 24))
+
+    # Track is a Composition, and behaves like a list of its children
+    track = otio.schema.Track(name="V1", children=[shot_a])
+    track.append(shot_b)
+    print(len(track))                               # 2
+
+    # Find where a child sits in the track: starts at frame 48, lasts 24 frames
+    print(track.range_of_child(shot_b))
+    # TimeRange(RationalTime(48, 24), RationalTime(24, 24))
+
+    # Find the child at a given time
+    print(track.child_at_time(rt(60, 24)).name)     # shot_020
+
+    # Search through nested compositions
+    stack = otio.schema.Stack(children=[track])
+    print([c.name for c in stack.find_clips()])     # ['shot_010', 'shot_020']
 ```
 
 parameters:

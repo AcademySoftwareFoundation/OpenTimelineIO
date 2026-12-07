@@ -933,9 +933,45 @@ Contains a :class:`.MediaReference` and a trim on that media reference.
         "Composition",
         py::dynamic_attr(),
         R"docstring(
-Base class for an :class:`~Item` that contains :class:`~Composable`\s.
+:class:`.Composition` is the base class for an :class:`~Item` that contains :class:`~Composable`\s.
 
 Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not used directly.
+
+A :class:`Composition` behaves like a Python list of its children: it supports ``len()``, indexing, slicing, iteration, ``in``, ``append()``, ``extend()``, ``insert()``, ``pop()`` and ``del``.  Each child can belong to only one :class:`Composition` at a time (see :class:`~Composable`).
+
+Subclasses decide how children are laid out in time.  A :class:`.Track` plays its children one after another, and a :class:`.Stack` layers them on top of each other.  The range methods, such as :meth:`range_of_child_at_index` and :meth:`range_of_all_children`, raise ``NotImplementedError`` on a plain :class:`Composition`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps
+    shot_a = otio.schema.Clip(name="shot_010")
+    shot_a.source_range = tr(rt(0, 24), rt(48, 24))
+    shot_b = otio.schema.Clip(name="shot_020")
+    shot_b.source_range = tr(rt(0, 24), rt(24, 24))
+
+    # Track is a Composition, and behaves like a list of its children
+    track = otio.schema.Track(name="V1", children=[shot_a])
+    track.append(shot_b)
+    print(len(track))                               # 2
+
+    # Find where a child sits in the track: starts at frame 48, lasts 24 frames
+    print(track.range_of_child(shot_b))
+    # TimeRange(RationalTime(48, 24), RationalTime(24, 24))
+
+    # Find the child at a given time
+    print(track.child_at_time(rt(60, 24)).name)     # shot_020
+
+    # Search through nested compositions
+    stack = otio.schema.Stack(children=[track])
+    print([c.name for c in stack.find_clips()])     # ['shot_010', 'shot_020']
+
 )docstring")
         .def(
             py::init([](std::string                             name,
@@ -957,14 +993,16 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
             py::arg_v("metadata"_a = py::none()))
         .def_property_readonly(
             "composition_kind",
-            &Composition::composition_kind)
-        .def("is_parent_of", &Composition::is_parent_of, "other"_a)
+            &Composition::composition_kind,
+            "The kind of composition as a string: ``\"Track\"``, ``\"Stack\"``, or ``\"Composition\"`` for the base class.")
+        .def("is_parent_of", &Composition::is_parent_of, "other"_a, "Return ``True`` if this composition contains ``other`` at any depth, not only as a direct child.")
         .def(
             "range_of_child_at_index",
             [](Composition* c, int index) {
                 return c->range_of_child_at_index(index, ErrorStatusHandler());
             },
-            "index"_a)
+            "index"_a,
+            "Return the range of the child at ``index``, in this composition's time space.  The range is not trimmed by this composition's :attr:`~Item.source_range`.")
         .def(
             "trimmed_range_of_child_at_index",
             [](Composition* c, int index) {
@@ -972,29 +1010,34 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                     index,
                     ErrorStatusHandler());
             },
-            "index"_a)
+            "index"_a,
+            "Return the range of the child at ``index``, in this composition's time space, trimmed to this composition's :attr:`~Item.source_range`.")
         .def(
             "range_of_child",
             [](Composition* c, Composable* child, Composable* /* ignored */) {
                 return c->range_of_child(child, ErrorStatusHandler());
             },
             "child"_a,
-            "reference_space"_a = nullptr)
+            "reference_space"_a = nullptr,
+            "Return the range of ``child`` in this composition's time space.  ``child`` can be nested at any depth.  The ``reference_space`` argument is currently ignored.")
         .def(
             "trimmed_range_of_child",
             [](Composition* c, Composable* child, Composable* /* ignored */) {
                 return c->trimmed_range_of_child(child, ErrorStatusHandler());
             },
             "child"_a,
-            "reference_space"_a = nullptr)
+            "reference_space"_a = nullptr,
+            "Return the range of ``child`` in this composition's time space, trimmed to this composition's :attr:`~Item.source_range`.  Returns ``None`` if the child is entirely outside the source range.  The ``reference_space`` argument is currently ignored.")
         .def(
             "trimmed_child_range",
             &Composition::trim_child_range,
-            "child_range"_a)
+            "child_range"_a,
+            "Alias for :meth:`trim_child_range`.")
         .def(
             "trim_child_range",
             &Composition::trim_child_range,
-            "child_range"_a)
+            "child_range"_a,
+            "Return ``child_range`` trimmed to this composition's :attr:`~Item.source_range`, or ``None`` if they don't overlap.  If there is no source range, ``child_range`` is returned unchanged.")
         .def(
             "range_of_all_children",
             [](Composition* t) {
@@ -1004,7 +1047,8 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                     d[py::cast(e.first)] = py::cast(e.second);
                 }
                 return d;
-            })
+            },
+            "Return a dictionary that maps each direct child to its range in this composition's time space.")
         .def(
             "child_at_time",
             [](Composition*        t,
@@ -1017,7 +1061,10 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                 return result.value;
             },
             "search_time"_a,
-            "shallow_search"_a = false)
+            "shallow_search"_a = false,
+            R"docstring(Return the child at ``search_time``, or ``None`` if there isn't one.
+
+If the child found is itself a :class:`Composition`, the search continues inside it and returns the deepest match.  Set ``shallow_search`` to ``True`` to return the direct child instead.  When children overlap, such as a :class:`.Transition` and a clip, the first one in order is returned.)docstring")
         .def(
             "children_in_range",
             [](Composition* t, TimeRange const& search_range) {
@@ -1029,7 +1076,8 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                 }
                 return l;
             },
-            "search_range"_a)
+            "search_range"_a,
+            "Return a list of the direct children whose ranges overlap ``search_range``.  Nested compositions are not searched; use :meth:`find_children` for that.")
         .def(
             "find_children",
             [](Composition*                    c,
@@ -1044,7 +1092,10 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
             },
             "descended_from_type"_a = py::none(),
             "search_range"_a        = std::nullopt,
-            "shallow_search"_a      = false)
+            "shallow_search"_a      = false,
+            R"docstring(Return a list of the children of this composition, searching nested compositions as well.
+
+``descended_from_type`` limits the results to instances of that class, for example :class:`.Transition`.  ``search_range`` limits the results to children that overlap that range.  Set ``shallow_search`` to ``True`` to search only the direct children.)docstring")
         .def(
             "find_clips",
             [](Composition*                    c,
@@ -1053,7 +1104,8 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                 return find_clips(c, search_range, shallow_search);
             },
             "search_range"_a   = std::nullopt,
-            "shallow_search"_a = false)
+            "shallow_search"_a = false,
+            "Return a list of every :class:`.Clip` in this composition, searching nested compositions as well.  Takes the same ``search_range`` and ``shallow_search`` arguments as :meth:`find_children`.")
         .def(
             "handles_of_child",
             [](Composition* c, Composable* child) {
@@ -1062,8 +1114,9 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                     py::cast(result.first),
                     py::cast(result.second));
             },
-            "child"_a)
-        .def("has_clips", &Composition::has_clips)
+            "child"_a,
+            "Return the ``(in_handle, out_handle)`` of ``child`` as a tuple of :class:`~opentimelineio.opentime.RationalTime` or ``None``.  In a :class:`.Track`, a child's handles come from any :class:`.Transition` next to it.  A plain :class:`Composition` returns ``(None, None)``.")
+        .def("has_clips", &Composition::has_clips, "Return ``True`` if this composition contains at least one :class:`.Clip` at any depth.")
         .def(
             "__internal_getitem__",
             [](Composition* c, int index) {

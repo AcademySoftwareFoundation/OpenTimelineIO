@@ -86,6 +86,9 @@ public:
     range_in_parent(ErrorStatus* error_status = nullptr) const;
 
     /// @brief Return the range trimmed in the parent's time.
+    ///
+    /// Returns std::nullopt if the transition is trimmed out entirely, or
+    /// if there is an error.
     OTIO_API std::optional<TimeRange>
     trimmed_range_in_parent(ErrorStatus* error_status = nullptr) const;
 

@@ -1496,6 +1496,9 @@ define_media_references(py::module m)
     py::class_<MediaReference, SOWithMetadata, managing_ptr<MediaReference>>(
         m,
         "MediaReference",
+        R"docstring(
+A reference to media used by a clip, with an optional available time range and spatial image bounds.
+)docstring",
         py::dynamic_attr())
         .def(
             py::init([](std::string              name,

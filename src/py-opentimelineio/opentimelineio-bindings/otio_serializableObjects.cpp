@@ -620,14 +620,72 @@ define_items_and_compositions(py::module m)
             "Composable",
             py::dynamic_attr(),
             R"docstring(
-An object that can be composed within a :class:`~Composition` (such as :class:`~Track` or :class:`.Stack`).
+
+:class:`Composable` is the base class for everything that can be a child of a :class:`~Composition`, including :class:`.Clip`, :class:`.Gap`, :class:`.Transition`, :class:`.Track` and :class:`.Stack`.  It is not usually created directly.
+
+A :class:`Composable` belongs to at most one parent at a time.  Adding it to a second :class:`~Composition` raises a ``ValueError``.  Remove it from its current parent first, or add a copy made with :meth:`~SerializableObject.clone`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(name="shot_010")
+    gap = otio.schema.Gap()
+    track = otio.schema.Track(name="V1", children=[clip, gap])
+
+    # Find the composition that holds an object
+    print(clip.parent().name)              # V1
+
+    # Gaps are not visible, so lower tracks show through when flattening
+    print(gap.visible())                   # False
+
+    # Transitions overlap their neighbors instead of adding time to the track
+    print(otio.schema.Transition().overlapping())   # True
+
 )docstring");
 
     py::class_<Item, Composable, managing_ptr<Item>>(
         m,
         "Item",
         R"docstring(
-An item in a timeline, with an optional source range, effects, and markers.
+:class:`Item` is the base class for objects that take up time in a timeline, including :class:`.Clip`, :class:`.Gap`, :class:`.Track` and :class:`.Stack`.  It is not usually created directly.
+
+An item's timing is described by a few related ranges:
+
+* :meth:`available_range` is all of the time the item could use, such as the full length of a clip's media.
+* :attr:`source_range` is the part of that time the item actually uses.  If it is ``None``, the whole available range is used.
+* :meth:`trimmed_range` is the :attr:`source_range` if set, otherwise the :meth:`available_range`.  :meth:`duration` is its length.
+* :meth:`range_in_parent` is where the item sits in its parent's time.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Media that is 240 frames long, starting at frame 1000
+    media = otio.schema.ExternalReference(target_url="shot_010.mov")
+    media.available_range = tr(rt(1000, 24), rt(240, 24))
+    clip = otio.schema.Clip(name="shot_010", media_reference=media)
+
+    # Use 48 frames of the media, starting at frame 1010
+    clip.source_range = tr(rt(1010, 24), rt(48, 24))
+    print(clip.duration())                  # RationalTime(48, 24)
+
+    # Place the clip on a track, after a 24 frame gap
+    gap = otio.schema.Gap(duration=rt(24, 24))
+    track = otio.schema.Track(children=[gap, clip])
+    print(clip.range_in_parent())
+    # TimeRange(RationalTime(24, 24), RationalTime(48, 24))
+
+    # Convert frame 1010 of the clip into the track's time
+    print(clip.transformed_time(rt(1010, 24), track))   # RationalTime(24, 24)
+
 )docstring",
         py::dynamic_attr())
         .def(
@@ -658,53 +716,84 @@ An item in a timeline, with an optional source range, effects, and markers.
             "enabled",
             &Item::enabled,
             &Item::set_enabled,
-            "If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.")
+            "If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.")
         .def_property(
             "source_range",
             &Item::source_range,
-            &Item::set_source_range)
-        .def_property("color", &Item::color, &Item::set_color)
+            &Item::set_source_range,
+            R"docstring(The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
+)docstring")
+        .def_property("color", &Item::color, &Item::set_color, "Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.")
         .def(
             "available_range",
             [](Item* item) {
                 return item->available_range(ErrorStatusHandler());
-            })
+            },
+            "Return all of the time this item could use, as a :class:`~opentimelineio.opentime.TimeRange`.  For a :class:`.Clip` this comes from its media reference, and for a :class:`~Composition` from its children.  Raises ``NotImplementedError`` on a plain :class:`Item`.")
         .def(
             "trimmed_range",
             [](Item* item) {
                 return item->trimmed_range(ErrorStatusHandler());
-            })
+            },
+            "Return the time this item uses: its :attr:`source_range` if set, otherwise its :meth:`available_range`.")
         .def_property_readonly(
             "markers",
-            [](Item* item) { return ((MarkerVectorProxy*) &item->markers()); })
+            [](Item* item) { return ((MarkerVectorProxy*) &item->markers()); },
+            "The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.")
         .def_property_readonly(
             "effects",
-            [](Item* item) { return ((EffectVectorProxy*) &item->effects()); })
+            [](Item* item) { return ((EffectVectorProxy*) &item->effects()); },
+            "The list of ``Effect`` objects applied to this item, such as time warps.")
         .def(
             "duration",
-            [](Item* item) { return item->duration(ErrorStatusHandler()); })
+            [](Item* item) { return item->duration(ErrorStatusHandler()); },
+            "Return the length of :meth:`trimmed_range` as a :class:`~opentimelineio.opentime.RationalTime`.")
         .def(
             "visible_range",
             [](Item* item) {
                 return item->visible_range(ErrorStatusHandler());
-            })
+            },
+            "Return the :meth:`trimmed_range`, extended by any handles needed by a neighboring :class:`.Transition` in the parent.  This is the range of media that must be available to play the item, including its transitions.")
         .def(
             "trimmed_range_in_parent",
             [](Item* item) {
                 return item->trimmed_range_in_parent(ErrorStatusHandler());
-            })
+            },
+            "Return :meth:`range_in_parent`, trimmed to the parent's :attr:`source_range`.  Returns ``None`` if the item is entirely outside it.  Raises :class:`~opentimelineio.exceptions.NotAChildError` if the item has no parent.")
         .def(
             "range_in_parent",
             [](Item* item) {
                 return item->range_in_parent(ErrorStatusHandler());
-            })
+            },
+            "Return where this item sits in its parent's time, as a :class:`~opentimelineio.opentime.TimeRange`.  Raises :class:`~opentimelineio.exceptions.NotAChildError` if the item has no parent.")
         .def(
             "transformed_time",
             [](Item* item, RationalTime t, Item* to_item) {
                 return item->transformed_time(t, to_item, ErrorStatusHandler());
             },
             "time"_a,
-            "to_item"_a)
+            "to_item"_a,
+            "Convert ``time`` from this item's time into the time of ``to_item``.  Both items must be in the same hierarchy.  If ``to_item`` is ``None``, ``time`` is returned unchanged.")
         .def(
             "transformed_time_range",
             [](Item* item, TimeRange time_range, Item* to_item) {
@@ -714,10 +803,11 @@ An item in a timeline, with an optional source range, effects, and markers.
                     ErrorStatusHandler());
             },
             "time_range"_a,
-            "to_item"_a)
+            "to_item"_a,
+            "Convert ``time_range`` from this item's time into the time of ``to_item``.  Only the start time is converted; the duration is unchanged.")
         .def_property_readonly("available_image_bounds", [](Item* item) {
             return item->available_image_bounds(ErrorStatusHandler());
-        });
+        }, "The spatial bounds of this item's image, as a :class:`~opentimelineio.schema.Box2d`.  For a :class:`.Clip` this comes from its media reference.  Raises ``NotImplementedError`` on a plain :class:`Item`.");
 
     auto transition_class =
         py::class_<Transition, Composable, managing_ptr<Transition>>(
@@ -910,9 +1000,45 @@ Contains a :class:`.MediaReference` and a trim on that media reference.
         "Composition",
         py::dynamic_attr(),
         R"docstring(
-Base class for an :class:`~Item` that contains :class:`~Composable`\s.
+:class:`.Composition` is the base class for an :class:`~Item` that contains :class:`~Composable`\s.
 
 Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not used directly.
+
+A :class:`Composition` behaves like a Python list of its children: it supports ``len()``, indexing, slicing, iteration, ``in``, ``append()``, ``extend()``, ``insert()``, ``pop()`` and ``del``.  Each child can belong to only one :class:`Composition` at a time (see :class:`~Composable`).
+
+Subclasses decide how children are laid out in time.  A :class:`.Track` plays its children one after another, and a :class:`.Stack` layers them on top of each other.  The range methods, such as :meth:`range_of_child_at_index` and :meth:`range_of_all_children`, raise ``NotImplementedError`` on a plain :class:`Composition`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps
+    shot_a = otio.schema.Clip(name="shot_010")
+    shot_a.source_range = tr(rt(0, 24), rt(48, 24))
+    shot_b = otio.schema.Clip(name="shot_020")
+    shot_b.source_range = tr(rt(0, 24), rt(24, 24))
+
+    # Track is a Composition, and behaves like a list of its children
+    track = otio.schema.Track(name="V1", children=[shot_a])
+    track.append(shot_b)
+    print(len(track))                               # 2
+
+    # Find where a child sits in the track: starts at frame 48, lasts 24 frames
+    print(track.range_of_child(shot_b))
+    # TimeRange(RationalTime(48, 24), RationalTime(24, 24))
+
+    # Find the child at a given time
+    print(track.child_at_time(rt(60, 24)).name)     # shot_020
+
+    # Search through nested compositions
+    stack = otio.schema.Stack(children=[track])
+    print([c.name for c in stack.find_clips()])     # ['shot_010', 'shot_020']
+
 )docstring")
         .def(
             py::init([](std::string                             name,
@@ -934,14 +1060,16 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
             py::arg_v("metadata"_a = py::none()))
         .def_property_readonly(
             "composition_kind",
-            &Composition::composition_kind)
-        .def("is_parent_of", &Composition::is_parent_of, "other"_a)
+            &Composition::composition_kind,
+            "The kind of composition as a string: ``\"Track\"``, ``\"Stack\"``, or ``\"Composition\"`` for the base class.")
+        .def("is_parent_of", &Composition::is_parent_of, "other"_a, "Return ``True`` if this composition contains ``other`` at any depth, not only as a direct child.")
         .def(
             "range_of_child_at_index",
             [](Composition* c, int index) {
                 return c->range_of_child_at_index(index, ErrorStatusHandler());
             },
-            "index"_a)
+            "index"_a,
+            "Return the range of the child at ``index``, in this composition's time space.  The range is not trimmed by this composition's :attr:`~Item.source_range`.")
         .def(
             "trimmed_range_of_child_at_index",
             [](Composition* c, int index) {
@@ -949,29 +1077,34 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                     index,
                     ErrorStatusHandler());
             },
-            "index"_a)
+            "index"_a,
+            "Return the range of the child at ``index``, in this composition's time space, trimmed to this composition's :attr:`~Item.source_range`.")
         .def(
             "range_of_child",
             [](Composition* c, Composable* child, Composable* /* ignored */) {
                 return c->range_of_child(child, ErrorStatusHandler());
             },
             "child"_a,
-            "reference_space"_a = nullptr)
+            "reference_space"_a = nullptr,
+            "Return the range of ``child`` in this composition's time space.  ``child`` can be nested at any depth.  The ``reference_space`` argument is currently ignored.")
         .def(
             "trimmed_range_of_child",
             [](Composition* c, Composable* child, Composable* /* ignored */) {
                 return c->trimmed_range_of_child(child, ErrorStatusHandler());
             },
             "child"_a,
-            "reference_space"_a = nullptr)
+            "reference_space"_a = nullptr,
+            "Return the range of ``child`` in this composition's time space, trimmed to this composition's :attr:`~Item.source_range`.  Returns ``None`` if the child is entirely outside the source range.  The ``reference_space`` argument is currently ignored.")
         .def(
             "trimmed_child_range",
             &Composition::trim_child_range,
-            "child_range"_a)
+            "child_range"_a,
+            "Alias for :meth:`trim_child_range`.")
         .def(
             "trim_child_range",
             &Composition::trim_child_range,
-            "child_range"_a)
+            "child_range"_a,
+            "Return ``child_range`` trimmed to this composition's :attr:`~Item.source_range`, or ``None`` if they don't overlap.  If there is no source range, ``child_range`` is returned unchanged.")
         .def(
             "range_of_all_children",
             [](Composition* t) {
@@ -981,7 +1114,8 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                     d[py::cast(e.first)] = py::cast(e.second);
                 }
                 return d;
-            })
+            },
+            "Return a dictionary that maps each direct child to its range in this composition's time space.")
         .def(
             "child_at_time",
             [](Composition*        t,
@@ -994,7 +1128,10 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                 return result.value;
             },
             "search_time"_a,
-            "shallow_search"_a = false)
+            "shallow_search"_a = false,
+            R"docstring(Return the child at ``search_time``, or ``None`` if there isn't one.
+
+If the child found is itself a :class:`Composition`, the search continues inside it and returns the deepest match.  Set ``shallow_search`` to ``True`` to return the direct child instead.  When children overlap, such as a :class:`.Transition` and a clip, the first one in order is returned.)docstring")
         .def(
             "children_in_range",
             [](Composition* t, TimeRange const& search_range) {
@@ -1006,7 +1143,8 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                 }
                 return l;
             },
-            "search_range"_a)
+            "search_range"_a,
+            "Return a list of the direct children whose ranges overlap ``search_range``.  Nested compositions are not searched; use :meth:`find_children` for that.")
         .def(
             "find_children",
             [](Composition*                    c,
@@ -1021,7 +1159,10 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
             },
             "descended_from_type"_a = py::none(),
             "search_range"_a        = std::nullopt,
-            "shallow_search"_a      = false)
+            "shallow_search"_a      = false,
+            R"docstring(Return a list of the children of this composition, searching nested compositions as well.
+
+``descended_from_type`` limits the results to instances of that class, for example :class:`.Transition`.  ``search_range`` limits the results to children that overlap that range.  Set ``shallow_search`` to ``True`` to search only the direct children.)docstring")
         .def(
             "find_clips",
             [](Composition*                    c,
@@ -1030,7 +1171,8 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                 return find_clips(c, search_range, shallow_search);
             },
             "search_range"_a   = std::nullopt,
-            "shallow_search"_a = false)
+            "shallow_search"_a = false,
+            "Return a list of every :class:`.Clip` in this composition, searching nested compositions as well.  Takes the same ``search_range`` and ``shallow_search`` arguments as :meth:`find_children`.")
         .def(
             "handles_of_child",
             [](Composition* c, Composable* child) {
@@ -1039,8 +1181,9 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
                     py::cast(result.first),
                     py::cast(result.second));
             },
-            "child"_a)
-        .def("has_clips", &Composition::has_clips)
+            "child"_a,
+            "Return the ``(in_handle, out_handle)`` of ``child`` as a tuple of :class:`~opentimelineio.opentime.RationalTime` or ``None``.  In a :class:`.Track`, a child's handles come from any :class:`.Transition` next to it.  A plain :class:`Composition` returns ``(None, None)``.")
+        .def("has_clips", &Composition::has_clips, "Return ``True`` if this composition contains at least one :class:`.Clip` at any depth.")
         .def(
             "__internal_getitem__",
             [](Composition* c, int index) {
@@ -1088,9 +1231,13 @@ Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not u
             }),
             py::arg_v("name"_a = std::string()),
             py::arg_v("metadata"_a = py::none()))
-        .def("parent", &Composable::parent)
-        .def("visible", &Composable::visible)
-        .def("overlapping", &Composable::overlapping);
+        .def("parent", &Composable::parent, "Return the :class:`~Composition` that contains this object, or ``None`` if it has no parent.")
+        .def("visible", &Composable::visible, R"docstring(Return ``True`` if this object hides the objects beneath it when a :class:`.Stack` is flattened.
+
+The default is ``True``.  :class:`~Item` returns the value of its :attr:`~Item.enabled` property, and :class:`.Gap` always returns ``False``, so a lower track shows through it.)docstring")
+        .def("overlapping", &Composable::overlapping, R"docstring(Return ``True`` if this object overlaps its neighbors in a :class:`.Track` instead of adding to the track's duration.
+
+The default is ``False``.  :class:`.Transition` for example, returns ``True``.)docstring");
 
     auto track_class = py::class_<Track, Composition, managing_ptr<Track>>(
         m,

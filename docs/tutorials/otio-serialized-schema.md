@@ -62,8 +62,32 @@ parameters:
 *documentation*:
 
 ```
-An object that can be composed within a :class:`~Composition` (such as :class:`~Track` or 
-:class:`.Stack`).
+:class:`Composable` is the base class for everything that can be a child of a :class:`~Composition`,
+ including :class:`.Clip`, :class:`.Gap`, :class:`.Transition`, :class:`.Track` and :class:`.Stack`.
+  It is not usually created directly.
+
+A :class:`Composable` belongs to at most one parent at a time.  Adding it to a second 
+:class:`~Composition` raises a ``ValueError``.  Remove it from its current parent first, or add a 
+copy made with :meth:`~SerializableObject.clone`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(name="shot_010")
+    gap = otio.schema.Gap()
+    track = otio.schema.Track(name="V1", children=[clip, gap])
+
+    # Find the composition that holds an object
+    print(clip.parent().name)              # V1
+
+    # Gaps are not visible, so lower tracks show through when flattening
+    print(gap.visible())                   # False
+
+    # Transitions overlap their neighbors instead of adding time to the track
+    print(otio.schema.Transition().overlapping())   # True
 ```
 
 parameters:
@@ -77,19 +101,79 @@ parameters:
 *documentation*:
 
 ```
-Base class for an :class:`~Item` that contains :class:`~Composable`\s.
+:class:`.Composition` is the base class for an :class:`~Item` that contains :class:`~Composable`\s.
 
 Should be subclassed (for example by :class:`.Track` and :class:`.Stack`), not used directly.
+
+A :class:`Composition` behaves like a Python list of its children: it supports ``len()``, indexing, 
+slicing, iteration, ``in``, ``append()``, ``extend()``, ``insert()``, ``pop()`` and ``del``.  Each 
+child can belong to only one :class:`Composition` at a time (see :class:`~Composable`).
+
+Subclasses decide how children are laid out in time.  A :class:`.Track` plays its children one after
+ another, and a :class:`.Stack` layers them on top of each other.  The range methods, such as 
+:meth:`range_of_child_at_index` and :meth:`range_of_all_children`, raise ``NotImplementedError`` on 
+a plain :class:`Composition`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps
+    shot_a = otio.schema.Clip(name="shot_010")
+    shot_a.source_range = tr(rt(0, 24), rt(48, 24))
+    shot_b = otio.schema.Clip(name="shot_020")
+    shot_b.source_range = tr(rt(0, 24), rt(24, 24))
+
+    # Track is a Composition, and behaves like a list of its children
+    track = otio.schema.Track(name="V1", children=[shot_a])
+    track.append(shot_b)
+    print(len(track))                               # 2
+
+    # Find where a child sits in the track: starts at frame 48, lasts 24 frames
+    print(track.range_of_child(shot_b))
+    # TimeRange(RationalTime(48, 24), RationalTime(24, 24))
+
+    # Find the child at a given time
+    print(track.child_at_time(rt(60, 24)).name)     # shot_020
+
+    # Search through nested compositions
+    stack = otio.schema.Stack(children=[track])
+    print([c.name for c in stack.find_clips()])     # ['shot_010', 'shot_020']
 ```
 
 parameters:
-- *color*: 
-- *effects*: 
-- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.
-- *markers*: 
+- *color*: Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.
+- *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
+- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
+- *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *metadata*: 
 - *name*: 
-- *source_range*: 
+- *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
 
 ### Item.1
 
@@ -98,17 +182,76 @@ parameters:
 *documentation*:
 
 ```
-An item in a timeline, with an optional source range, effects, and markers.
+:class:`Item` is the base class for objects that take up time in a timeline, including 
+:class:`.Clip`, :class:`.Gap`, :class:`.Track` and :class:`.Stack`.  It is not usually created 
+directly.
+
+An item's timing is described by a few related ranges:
+
+* :meth:`available_range` is all of the time the item could use, such as the full length of a clip's
+ media.
+* :attr:`source_range` is the part of that time the item actually uses.  If it is ``None``, the 
+whole available range is used.
+* :meth:`trimmed_range` is the :attr:`source_range` if set, otherwise the :meth:`available_range`.  
+:meth:`duration` is its length.
+* :meth:`range_in_parent` is where the item sits in its parent's time.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Media that is 240 frames long, starting at frame 1000
+    media = otio.schema.ExternalReference(target_url="shot_010.mov")
+    media.available_range = tr(rt(1000, 24), rt(240, 24))
+    clip = otio.schema.Clip(name="shot_010", media_reference=media)
+
+    # Use 48 frames of the media, starting at frame 1010
+    clip.source_range = tr(rt(1010, 24), rt(48, 24))
+    print(clip.duration())                  # RationalTime(48, 24)
+
+    # Place the clip on a track, after a 24 frame gap
+    gap = otio.schema.Gap(duration=rt(24, 24))
+    track = otio.schema.Track(children=[gap, clip])
+    print(clip.range_in_parent())
+    # TimeRange(RationalTime(24, 24), RationalTime(48, 24))
+
+    # Convert frame 1010 of the clip into the track's time
+    print(clip.transformed_time(rt(1010, 24), track))   # RationalTime(24, 24)
 ```
 
 parameters:
-- *color*: 
-- *effects*: 
-- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.
-- *markers*: 
+- *color*: Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.
+- *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
+- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
+- *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *metadata*: 
 - *name*: 
-- *source_range*: 
+- *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
 
 ### MediaReference.1
 
@@ -280,13 +423,33 @@ Contains a :class:`.MediaReference` and a trim on that media reference.
 parameters:
 - *active_media_reference_key*: 
 - *color*: 
-- *effects*: 
-- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.
-- *markers*: 
+- *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
+- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
+- *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *media_references*: 
 - *metadata*: 
 - *name*: 
-- *source_range*: 
+- *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
 
 ### Color.1
 
@@ -408,13 +571,33 @@ None
 ```
 
 parameters:
-- *color*: 
-- *effects*: 
-- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.
-- *markers*: 
+- *color*: Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.
+- *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
+- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
+- *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *metadata*: 
 - *name*: 
-- *source_range*: 
+- *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
 
 ### GeneratorReference.1
 
@@ -627,13 +810,33 @@ None
 ```
 
 parameters:
-- *color*: 
-- *effects*: 
-- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.
-- *markers*: 
+- *color*: Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.
+- *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
+- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
+- *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *metadata*: 
 - *name*: 
-- *source_range*: 
+- *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
 
 ### TimeEffect.1
 
@@ -679,13 +882,33 @@ None
 
 parameters:
 - *color*: 
-- *effects*: 
-- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden.
+- *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
+- *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *kind*: 
-- *markers*: 
+- *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *metadata*: 
 - *name*: 
-- *source_range*: 
+- *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
+
+Example:
+
+.. code-block:: json
+
+    {
+        "source_range": {
+            "OTIO_SCHEMA": "TimeRange.1",
+            "duration": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 48.0
+            },
+            "start_time": {
+                "OTIO_SCHEMA": "RationalTime.1",
+                "rate": 24.0,
+                "value": 1010.0
+            }
+        }
+    }
 
 ### Transition.1
 

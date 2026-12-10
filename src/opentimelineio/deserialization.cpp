@@ -886,8 +886,9 @@ deserialize_json_from_string(
     OTIO_rapidjson::CursorStreamWrapper<decltype(ss)> csw(ss);
     JSONDecoder handler(std::bind(&decltype(csw)::GetLine, &csw));
 
-    bool status =
-        reader.Parse<OTIO_rapidjson::kParseNanAndInfFlag>(csw, handler);
+    bool status = reader.Parse<
+        OTIO_rapidjson::kParseNanAndInfFlag
+        | OTIO_rapidjson::kParseFullPrecisionFlag>(csw, handler);
     handler.finalize();
 
     if (handler.has_errored(error_status))
@@ -953,8 +954,9 @@ deserialize_json_from_file(
     OTIO_rapidjson::CursorStreamWrapper<decltype(fs)> csw(fs);
     JSONDecoder handler(std::bind(&decltype(csw)::GetLine, &csw));
 
-    bool status =
-        reader.Parse<OTIO_rapidjson::kParseNanAndInfFlag>(csw, handler);
+    bool status = reader.Parse<
+        OTIO_rapidjson::kParseNanAndInfFlag
+        | OTIO_rapidjson::kParseFullPrecisionFlag>(csw, handler);
     fclose(fp);
 
     handler.finalize();

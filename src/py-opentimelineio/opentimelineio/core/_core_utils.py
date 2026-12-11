@@ -385,6 +385,7 @@ def add_method(cls):
 
 @add_method(SerializableObject)
 def deepcopy(self, *args, **kwargs):
+    """Return a deep copy of this object.  The same as :meth:`clone`."""
     return self.clone()
 
 

@@ -244,7 +244,39 @@ define_bases1(py::module m)
         m,
         "SerializableObject",
         py::dynamic_attr(),
-        "Superclass for all classes whose instances can be serialized.")
+        R"docstring(
+:class:`SerializableObject` is the root base class for every OTIO object that can be written to and read from JSON.  It is not usually created directly.
+
+Timeline objects such as :class:`.Timeline`, :class:`.Clip` and :class:`.Marker` do not derive from it directly.  They derive from :class:`SerializableObjectWithMetadata`, which adds a name and a metadata dictionary.  The plugin classes, such as ``PythonPlugin``, and ``UnknownSchema`` derive from :class:`SerializableObject` directly.
+
+Each serialized object records its schema name and version in the ``OTIO_SCHEMA`` key, for example ``"Clip.2"``.  When reading, that key decides which class is created.  If the schema name is not registered, the data is kept as an ``UnknownSchema`` so that it is written back out unchanged.
+
+To add your own schema, subclass :class:`SerializableObject` and register it with :func:`~opentimelineio.core.register_type`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(name="shot_010")
+    print(clip.schema_name(), clip.schema_version())    # Clip 2
+
+    # Write to JSON and read it back
+    text = clip.to_json_string()
+    restored = otio.core.SerializableObject.from_json_string(text)
+    print(type(restored).__name__)                      # Clip
+
+    # Compare by value, not identity
+    print(restored == clip)                             # False
+    print(restored.is_equivalent_to(clip))              # True
+
+    # Make an independent copy
+    other = clip.clone()
+    other.name = "shot_020"
+    print(clip.name)                                    # shot_010
+    print(other.name)                                   # shot_020
+)docstring")
         .def(py::init<>())
         .def_property_readonly(
             "_dynamic_fields",
@@ -256,18 +288,27 @@ define_bases1(py::module m)
         .def(
             "is_equivalent_to",
             &SerializableObject::is_equivalent_to,
-            "other"_a.none(false))
+            "other"_a.none(false),
+            R"docstring(Return ``True`` if ``other`` has the same schema and the same serialized contents as this object.
+
+Child objects are compared by value too.  Unlike ``==``, two separate objects can be equivalent.)docstring")
         .def(
             "clone",
             [](SerializableObject* so) {
                 return so->clone(ErrorStatusHandler());
-            })
+            },
+            R"docstring(Return a deep copy of this object.
+
+Child objects are copied as well, so changing the copy does not change the original.  ``copy.deepcopy()`` does the same thing.)docstring")
         .def(
             "to_json_string",
             [](SerializableObject* so, int indent) {
                 return so->to_json_string(ErrorStatusHandler(), {}, indent);
             },
-            "indent"_a = 4)
+            "indent"_a = 4,
+            R"docstring(Return this object, and everything it contains, as an OTIO JSON string.
+
+:param indent: Number of spaces to indent each level.  A negative value writes everything on one line.)docstring")
         .def(
             "to_json_file",
             [](SerializableObject* so, std::string file_name, int indent) {
@@ -275,7 +316,13 @@ define_bases1(py::module m)
                     ->to_json_file(file_name, ErrorStatusHandler(), {}, indent);
             },
             "file_name"_a,
-            "indent"_a = 4)
+            "indent"_a = 4,
+            R"docstring(Write this object, and everything it contains, to a file as OTIO JSON.
+
+To write other file formats, use :func:`opentimelineio.adapters.write_to_file` instead.
+
+:param file_name: Path of the file to write.
+:param indent: Number of spaces to indent each level.  A negative value writes everything on one line.)docstring")
         .def_static(
             "from_json_file",
             [](std::string file_name) {
@@ -283,7 +330,12 @@ define_bases1(py::module m)
                     file_name,
                     ErrorStatusHandler());
             },
-            "file_name"_a)
+            "file_name"_a,
+            R"docstring(Read an OTIO JSON file and return the object it contains.
+
+The class of the returned object is set by the file's ``OTIO_SCHEMA`` key, for example a :class:`.Timeline`.  To read other file formats, use :func:`opentimelineio.adapters.read_from_file` instead.
+
+:param file_name: Path of the file to read.)docstring")
         .def_static(
             "from_json_string",
             [](std::string input) {
@@ -291,12 +343,24 @@ define_bases1(py::module m)
                     input,
                     ErrorStatusHandler());
             },
-            "input"_a)
-        .def("schema_name", &SerializableObject::schema_name)
-        .def("schema_version", &SerializableObject::schema_version)
+            "input"_a,
+            R"docstring(Read an OTIO JSON string and return the object it contains.
+
+The class of the returned object is set by the string's ``OTIO_SCHEMA`` key.  Invalid JSON raises a ``ValueError``.
+
+:param input: The JSON text to read.)docstring")
+        .def(
+            "schema_name",
+            &SerializableObject::schema_name,
+            "Return the name of this object's schema, for example ``\"Clip\"``.")
+        .def(
+            "schema_version",
+            &SerializableObject::schema_version,
+            "Return the version of this object's schema, for example ``2`` for ``Clip.2``.")
         .def_property_readonly(
             "is_unknown_schema",
-            &SerializableObject::is_unknown_schema);
+            &SerializableObject::is_unknown_schema,
+            R"docstring(``True`` if this object was read from a schema that is not registered, so it was loaded as an ``UnknownSchema``.)docstring");
 
     py::class_<UnknownSchema, SerializableObject, managing_ptr<UnknownSchema>>(
         m,
@@ -318,7 +382,33 @@ define_bases1(py::module m)
         managing_ptr<SOWithMetadata>>(
         m,
         "SerializableObjectWithMetadata",
-        py::dynamic_attr())
+        py::dynamic_attr(),
+        R"docstring(
+:class:`SerializableObjectWithMetadata` is a :class:`SerializableObject` with a :attr:`name` and a :attr:`metadata` dictionary.  It is not usually created directly.
+
+Every timeline object in :mod:`opentimelineio.schema` is a :class:`SerializableObjectWithMetadata`.  :class:`.Timeline`, :class:`.SerializableCollection`, :class:`.Marker`, :class:`.Effect`, :class:`~MediaReference` and :class:`~Composable` derive from it directly.  The rest, such as :class:`.Track` and :class:`.Clip`, derive from one of those.
+
+:attr:`metadata` holds any extra information that OTIO itself does not model, such as IDs from a production tracking system.  It is written to and read from JSON along with the rest of the object.  To avoid clashes between tools, store each tool's data under its own top-level key.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(
+        name="shot_010",
+        metadata={"my_studio": {"shot_id": "ABC_010"}},
+    )
+
+    # Metadata behaves like a dictionary, and can be changed in place
+    clip.metadata["my_studio"]["status"] = "final"
+    print(clip.metadata["my_studio"]["status"])     # final
+
+    # Metadata is kept when writing and reading JSON
+    restored = otio.core.SerializableObject.from_json_string(clip.to_json_string())
+    print(restored.metadata["my_studio"]["shot_id"])    # ABC_010
+)docstring")
         .def(
             py::init([](std::string name, py::object metadata) {
                 return new SOWithMetadata(name, py_to_any_dictionary(metadata));
@@ -331,11 +421,13 @@ define_bases1(py::module m)
                 auto ptr = s->metadata().get_or_create_mutation_stamp();
                 return (AnyDictionaryProxy*) (ptr);
             },
-            py::return_value_policy::take_ownership)
+            py::return_value_policy::take_ownership,
+            R"docstring(Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.)docstring")
         .def_property(
             "name",
             [](SOWithMetadata* so) { return plain_string(so->name()); },
-            &SOWithMetadata::set_name);
+            &SOWithMetadata::set_name,
+            R"docstring(Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.)docstring");
 }
 
 static void
@@ -1242,13 +1334,111 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
     auto track_class = py::class_<Track, Composition, managing_ptr<Track>>(
         m,
         "Track",
-        py::dynamic_attr());
+        py::dynamic_attr(),
+        R"docstring(
+A :class:`Track` is a :class:`~Composition` that plays its children one after another, such as a single video or audio track in a video editing applications.  Its children are usually :class:`.Clip`, :class:`.Gap`, :class:`.Transition` and nested :class:`.Stack` objects.
 
-    py::enum_<Track::NeighborGapPolicy>(track_class, "NeighborGapPolicy")
+The track's duration is the sum of its children's durations.  A :class:`.Transition` overlaps the items on either side of it, so it does not add to the duration.  To leave empty time on a track, add a :class:`.Gap`.
+
+:attr:`kind` says what the track holds.  Use :attr:`Track.Kind.Video` (``"Video"``, the default) or :attr:`Track.Kind.Audio` (``"Audio"``).  Other strings are allowed, but tools may not recognize them.
+
+As with any :class:`~Item`, setting :attr:`~Item.source_range` trims the track to part of its children's time.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps, with a dissolve between them
+    shot_a = otio.schema.Clip(name="shot_010", source_range=tr(rt(0, 24), rt(48, 24)))
+    shot_b = otio.schema.Clip(name="shot_020", source_range=tr(rt(0, 24), rt(24, 24)))
+    dissolve = otio.schema.Transition(in_offset=rt(6, 24), out_offset=rt(6, 24))
+
+    track = otio.schema.Track(name="V1", children=[shot_a, dissolve, shot_b])
+    print(track.kind)                                   # Video
+
+    # The transition does not add to the duration
+    print(track.duration())                             # RationalTime(72, 24)
+
+    # Find the items on either side of the transition
+    before, after = track.neighbors_of(dissolve)
+    print(before.name, after.name)                      # shot_010 shot_020
+
+    # An audio track
+    audio = otio.schema.Track(name="A1", kind=otio.schema.Track.Kind.Audio)
+    print(audio.kind)                                   # Audio
+)docstring");
+
+    auto neighbor_gap_policy = py::enum_<Track::NeighborGapPolicy>(
+        track_class,
+        "NeighborGapPolicy",
+        R"docstring(Chooses what :meth:`Track.neighbors_of` returns when a :class:`.Transition` is at the start or end of a track.
+
+A :class:`.Transition` blends from the item before it into the item after it.  When a transition is the first child of a track, there is no item before it.  When it is the last child, there is no item after it.  This policy decides what to return for that missing neighbor:
+
+* ``never`` (the default): return ``None``.
+* ``around_transitions``: return a new :class:`.Gap`, as if the track had empty time there.  The gap is as long as the part of the transition that sits past the edge of the track: its ``in_offset`` at the start, or its ``out_offset`` at the end.  The gap is not added to the track.
+
+The policy only matters when the item passed to :meth:`Track.neighbors_of` is a :class:`.Transition`.  For any other item, a missing neighbor is always ``None``.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+    Policy = otio.schema.Track.NeighborGapPolicy
+
+    # A fade in at the very start of the track, before the first clip
+    fade_in = otio.schema.Transition(in_offset=rt(12, 24), out_offset=rt(12, 24))
+    shot = otio.schema.Clip(name="shot_010", source_range=tr(rt(0, 24), rt(48, 24)))
+    track = otio.schema.Track(children=[fade_in, shot])
+
+    # The default policy: nothing comes before the transition
+    before, after = track.neighbors_of(fade_in)
+    print(before, after.name)                       # None shot_010
+
+    # around_transitions: a 12 frame gap stands in for the missing neighbor
+    before, after = track.neighbors_of(fade_in, Policy.around_transitions)
+    print(type(before).__name__, before.duration()) # Gap RationalTime(12, 24)
+
+    # The track itself is unchanged
+    print(len(track))                               # 2
+
+    # Each policy has a name and an integer value
+    print(Policy.around_transitions.name, Policy.around_transitions.value)
+    # around_transitions 1
+)docstring")
         .value(
             "around_transitions",
-            Track::NeighborGapPolicy::around_transitions)
-        .value("never", Track::NeighborGapPolicy::never);
+            Track::NeighborGapPolicy::around_transitions,
+            "Return a new :class:`.Gap` for a missing neighbor of a :class:`.Transition`.")
+        .value(
+            "never",
+            Track::NeighborGapPolicy::never,
+            "Return ``None`` for a missing neighbor.  The default.");
+
+    {
+        // Replace pybind11's undocumented ``name`` and ``value`` properties
+        // with documented ones that use the same getters.
+        auto property = py::module_::import("builtins").attr("property");
+        neighbor_gap_policy.attr("name") = property(
+            neighbor_gap_policy.attr("name").attr("fget"),
+            py::none(),
+            py::none(),
+            "The policy's name as a string, for example ``\"never\"``.");
+        neighbor_gap_policy.attr("value") = property(
+            neighbor_gap_policy.attr("value").attr("fget"),
+            py::none(),
+            py::none(),
+            "The policy's integer value: ``0`` for ``never``, ``1`` for ``around_transitions``.");
+    }
 
     track_class
         .def(
@@ -1276,8 +1466,16 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
             "kind"_a         = std::string(Track::Kind::video),
             py::arg_v("metadata"_a = py::none()),
             "color"_a = std::nullopt)
-        .def_property("kind", &Track::kind, &Track::set_kind)
-        .def_property("color", &Track::color, &Track::set_color)
+        .def_property(
+            "kind",
+            &Track::kind,
+            &Track::set_kind,
+            R"docstring(What the track holds, as a string.  Usually ``"Video"`` (:attr:`Track.Kind.Video`, the default) or ``"Audio"`` (:attr:`Track.Kind.Audio`).)docstring")
+        .def_property(
+            "color",
+            &Track::color,
+            &Track::set_color,
+            "Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.")
         .def(
             "neighbors_of",
             [](Track* t, Composable* item, Track::NeighborGapPolicy policy) {
@@ -1288,9 +1486,18 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
                     py::cast(result.second.take_value()));
             },
             "item"_a,
-            "policy"_a = Track::NeighborGapPolicy::never);
+            "policy"_a = Track::NeighborGapPolicy::never,
+            R"docstring(Return the children just before and just after ``item``, as a ``(before, after)`` tuple.
 
-    py::class_<Track::Kind>(track_class, "Kind")
+If ``item`` is the first or last child, the missing neighbor is ``None``, unless ``policy`` is :attr:`NeighborGapPolicy.around_transitions` and ``item`` is a :class:`.Transition`.  Raises an error if ``item`` is not a child of this track.
+
+:param item: A child of this track.
+:param policy: A :class:`NeighborGapPolicy`.  Defaults to :attr:`NeighborGapPolicy.never`.)docstring");
+
+    py::class_<Track::Kind>(
+        track_class,
+        "Kind",
+        R"docstring(Standard values for :attr:`Track.kind`: ``Track.Kind.Video`` is ``"Video"`` and ``Track.Kind.Audio`` is ``"Audio"``.  Also available as ``otio.schema.TrackKind``.)docstring")
         .def_property_readonly_static(
             "Audio",
             [](py::object /* self */) { return Track::Kind::audio; })

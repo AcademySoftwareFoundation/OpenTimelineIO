@@ -244,7 +244,37 @@ define_bases1(py::module m)
         m,
         "SerializableObject",
         py::dynamic_attr(),
-        "Superclass for all classes whose instances can be serialized.")
+        R"docstring(
+:class:`SerializableObject` is the base class for every OTIO object that can be written to and read from JSON, including :class:`.Timeline`, :class:`.Clip`, :class:`.Marker` and :class:`.MediaReference`.  It is not usually created directly.
+
+Each serialized object records its schema name and version in the ``OTIO_SCHEMA`` key, for example ``"Clip.2"``.  When reading, that key decides which class is created.  If the schema name is not registered, the data is kept as an ``UnknownSchema`` so that it is written back out unchanged.
+
+To add your own schema, subclass :class:`SerializableObject` and register it with :func:`~opentimelineio.core.register_type`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(name="shot_010")
+    print(clip.schema_name(), clip.schema_version())    # Clip 2
+
+    # Write to JSON and read it back
+    text = clip.to_json_string()
+    restored = otio.core.SerializableObject.from_json_string(text)
+    print(type(restored).__name__)                      # Clip
+
+    # Compare by value, not identity
+    print(restored == clip)                             # False
+    print(restored.is_equivalent_to(clip))              # True
+
+    # Make an independent copy
+    other = clip.clone()
+    other.name = "shot_020"
+    print(clip.name)                                    # shot_010
+    print(other.name)                                   # shot_020
+)docstring")
         .def(py::init<>())
         .def_property_readonly(
             "_dynamic_fields",
@@ -256,18 +286,27 @@ define_bases1(py::module m)
         .def(
             "is_equivalent_to",
             &SerializableObject::is_equivalent_to,
-            "other"_a.none(false))
+            "other"_a.none(false),
+            R"docstring(Return ``True`` if ``other`` has the same schema and the same serialized contents as this object.
+
+Child objects are compared by value too.  Unlike ``==``, two separate objects can be equivalent.)docstring")
         .def(
             "clone",
             [](SerializableObject* so) {
                 return so->clone(ErrorStatusHandler());
-            })
+            },
+            R"docstring(Return a deep copy of this object.
+
+Child objects are copied as well, so changing the copy does not change the original.  ``copy.deepcopy()`` does the same thing.)docstring")
         .def(
             "to_json_string",
             [](SerializableObject* so, int indent) {
                 return so->to_json_string(ErrorStatusHandler(), {}, indent);
             },
-            "indent"_a = 4)
+            "indent"_a = 4,
+            R"docstring(Return this object, and everything it contains, as an OTIO JSON string.
+
+:param indent: Number of spaces to indent each level.  A negative value writes everything on one line.)docstring")
         .def(
             "to_json_file",
             [](SerializableObject* so, std::string file_name, int indent) {
@@ -275,7 +314,13 @@ define_bases1(py::module m)
                     ->to_json_file(file_name, ErrorStatusHandler(), {}, indent);
             },
             "file_name"_a,
-            "indent"_a = 4)
+            "indent"_a = 4,
+            R"docstring(Write this object, and everything it contains, to a file as OTIO JSON.
+
+To write other file formats, use :func:`opentimelineio.adapters.write_to_file` instead.
+
+:param file_name: Path of the file to write.
+:param indent: Number of spaces to indent each level.  A negative value writes everything on one line.)docstring")
         .def_static(
             "from_json_file",
             [](std::string file_name) {
@@ -283,7 +328,12 @@ define_bases1(py::module m)
                     file_name,
                     ErrorStatusHandler());
             },
-            "file_name"_a)
+            "file_name"_a,
+            R"docstring(Read an OTIO JSON file and return the object it contains.
+
+The class of the returned object is set by the file's ``OTIO_SCHEMA`` key, for example a :class:`.Timeline`.  To read other file formats, use :func:`opentimelineio.adapters.read_from_file` instead.
+
+:param file_name: Path of the file to read.)docstring")
         .def_static(
             "from_json_string",
             [](std::string input) {
@@ -291,12 +341,24 @@ define_bases1(py::module m)
                     input,
                     ErrorStatusHandler());
             },
-            "input"_a)
-        .def("schema_name", &SerializableObject::schema_name)
-        .def("schema_version", &SerializableObject::schema_version)
+            "input"_a,
+            R"docstring(Read an OTIO JSON string and return the object it contains.
+
+The class of the returned object is set by the string's ``OTIO_SCHEMA`` key.  Invalid JSON raises a ``ValueError``.
+
+:param input: The JSON text to read.)docstring")
+        .def(
+            "schema_name",
+            &SerializableObject::schema_name,
+            "Return the name of this object's schema, for example ``\"Clip\"``.")
+        .def(
+            "schema_version",
+            &SerializableObject::schema_version,
+            "Return the version of this object's schema, for example ``2`` for ``Clip.2``.")
         .def_property_readonly(
             "is_unknown_schema",
-            &SerializableObject::is_unknown_schema);
+            &SerializableObject::is_unknown_schema,
+            R"docstring(``True`` if this object was read from a schema that is not registered, so it was loaded as an ``UnknownSchema``.)docstring");
 
     py::class_<UnknownSchema, SerializableObject, managing_ptr<UnknownSchema>>(
         m,

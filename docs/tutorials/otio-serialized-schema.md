@@ -91,8 +91,8 @@ Sample Code:
 ```
 
 parameters:
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### Composition.1
 
@@ -151,8 +151,8 @@ parameters:
 - *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
 
 Example:
@@ -229,8 +229,8 @@ parameters:
 - *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
 
 Example:
@@ -266,8 +266,8 @@ None
 parameters:
 - *available_image_bounds*: 
 - *available_range*: 
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### SerializableObjectWithMetadata.1
 
@@ -276,12 +276,41 @@ parameters:
 *documentation*:
 
 ```
-None
+:class:`SerializableObjectWithMetadata` is a :class:`SerializableObject` with a :attr:`name` and a 
+:attr:`metadata` dictionary.  It is not usually created directly.
+
+Every timeline object in :mod:`opentimelineio.schema` is a :class:`SerializableObjectWithMetadata`.
+  :class:`.Timeline`, :class:`.SerializableCollection`, :class:`.Marker`, :class:`.Effect`, 
+:class:`~MediaReference` and :class:`~Composable` derive from it directly.  The rest, such as 
+:class:`.Track` and :class:`.Clip`, derive from one of those.
+
+:attr:`metadata` holds any extra information that OTIO itself does not model, such as IDs from a 
+production tracking system.  It is written to and read from JSON along with the rest of the object.
+  To avoid clashes between tools, store each tool's data under its own top-level key.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(
+        name="shot_010",
+        metadata={"my_studio": {"shot_id": "ABC_010"}},
+    )
+
+    # Metadata behaves like a dictionary, and can be changed in place
+    clip.metadata["my_studio"]["status"] = "final"
+    print(clip.metadata["my_studio"]["status"])     # final
+
+    # Metadata is kept when writing and reading JSON
+    restored = otio.core.SerializableObject.from_json_string(clip.to_json_string())
+    print(restored.metadata["my_studio"]["shot_id"])    # ABC_010
 ```
 
 parameters:
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ## Module: opentimelineio.hooks
 
@@ -427,8 +456,8 @@ parameters:
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *media_references*: 
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
 
 Example:
@@ -519,8 +548,8 @@ None
 parameters:
 - *effect_name*: 
 - *enabled*: If true, the Effect is applied. If false, the Effect is omitted.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### ExternalReference.1
 
@@ -535,8 +564,8 @@ None
 parameters:
 - *available_image_bounds*: 
 - *available_range*: 
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *target_url*: 
 
 ### FreezeFrame.1
@@ -552,8 +581,8 @@ Hold the first frame of the clip for the duration of the clip.
 parameters:
 - *effect_name*: 
 - *enabled*: If true, the Effect is applied. If false, the Effect is omitted.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *time_scalar*: Linear time scalar applied to clip. 2.0 means the clip occupies half the time in the parent item, i.e. plays at double speed,
 0.5 means the clip occupies twice the time in the parent item, i.e. plays at half speed.
 
@@ -575,8 +604,8 @@ parameters:
 - *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
 
 Example:
@@ -613,8 +642,8 @@ parameters:
 - *available_image_bounds*: 
 - *available_range*: 
 - *generator_kind*: 
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *parameters*: 
 
 ### ImageSequenceReference.1
@@ -706,9 +735,9 @@ parameters:
 - *available_range*: 
 - *frame_step*: Step between frame numbers in file names.
 - *frame_zero_padding*: Number of digits to pad zeros out to in frame numbers.
-- *metadata*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
 - *missing_frame_policy*: Directive for how frames in sequence not found during playback or rendering should be handled.
-- *name*: 
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *name_prefix*: Everything in the file name leading up to the frame number.
 - *name_suffix*: Everything after the frame number in the file name.
 - *rate*: Frame rate if every frame in the sequence were played back.
@@ -728,8 +757,8 @@ A time warp that applies a linear speed up or slow down across the entire clip.
 parameters:
 - *effect_name*: 
 - *enabled*: If true, the Effect is applied. If false, the Effect is omitted.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *time_scalar*: Linear time scalar applied to clip. 2.0 means the clip occupies half the time in the parent item, i.e. plays at double speed,
 0.5 means the clip occupies twice the time in the parent item, i.e. plays at half speed.
 
@@ -754,8 +783,8 @@ parameters:
 - *color*: Color object assigned to this marker
 - *comment*: Optional comment for this marker.
 - *marked_range*: Range this marker applies to, relative to the :class:`.Item` this marker is attached to (e.g. the :class:`.Clip` or :class:`.Track` that owns this marker).
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### MissingReference.1
 
@@ -773,8 +802,8 @@ is not known.
 parameters:
 - *available_image_bounds*: 
 - *available_range*: 
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### SerializableCollection.1
 
@@ -796,8 +825,8 @@ references to a single file.
 ```
 
 parameters:
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### Stack.1
 
@@ -814,8 +843,8 @@ parameters:
 - *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
 
 Example:
@@ -851,8 +880,8 @@ Base class for all effects that alter the timing of an item.
 parameters:
 - *effect_name*: 
 - *enabled*: If true, the Effect is applied. If false, the Effect is omitted.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 
 ### Timeline.1
 
@@ -866,8 +895,8 @@ None
 
 parameters:
 - *global_start_time*: 
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *tracks*: 
 
 ### Track.1
@@ -886,8 +915,8 @@ parameters:
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
 - *kind*: 
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *source_range*: The part of the ``available_range()`` this item uses, as a ``TimeRange``, or ``None`` to use all of it.  Its start time is in the item's own time, for example a frame number in a clip's media.
 
 Example:
@@ -924,8 +953,8 @@ dissolve or wipe.
 parameters:
 - *enabled*: If true, a Transition contributes to compositions. For example, when a transition is ``enabled=false`` the transition is ignored and the adjacent clips are cut together with no transition.
 - *in_offset*: Amount of the previous clip this transition overlaps, exclusive.
-- *metadata*: 
-- *name*: 
+- *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
+- *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.
 - *out_offset*: Amount of the next clip this transition overlaps, exclusive.
 - *transition_type*: Kind of transition, as defined by the :class:`Type` enum.
 

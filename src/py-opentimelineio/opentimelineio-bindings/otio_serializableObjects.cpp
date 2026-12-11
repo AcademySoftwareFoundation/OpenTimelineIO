@@ -245,7 +245,9 @@ define_bases1(py::module m)
         "SerializableObject",
         py::dynamic_attr(),
         R"docstring(
-:class:`SerializableObject` is the base class for every OTIO object that can be written to and read from JSON, including :class:`.Timeline`, :class:`.Clip`, :class:`.Marker` and :class:`.MediaReference`.  It is not usually created directly.
+:class:`SerializableObject` is the root base class for every OTIO object that can be written to and read from JSON.  It is not usually created directly.
+
+Timeline objects such as :class:`.Timeline`, :class:`.Clip` and :class:`.Marker` do not derive from it directly.  They derive from :class:`SerializableObjectWithMetadata`, which adds a name and a metadata dictionary.  The plugin classes, such as ``PythonPlugin``, and ``UnknownSchema`` derive from :class:`SerializableObject` directly.
 
 Each serialized object records its schema name and version in the ``OTIO_SCHEMA`` key, for example ``"Clip.2"``.  When reading, that key decides which class is created.  If the schema name is not registered, the data is kept as an ``UnknownSchema`` so that it is written back out unchanged.
 
@@ -380,7 +382,33 @@ The class of the returned object is set by the string's ``OTIO_SCHEMA`` key.  In
         managing_ptr<SOWithMetadata>>(
         m,
         "SerializableObjectWithMetadata",
-        py::dynamic_attr())
+        py::dynamic_attr(),
+        R"docstring(
+:class:`SerializableObjectWithMetadata` is a :class:`SerializableObject` with a :attr:`name` and a :attr:`metadata` dictionary.  It is not usually created directly.
+
+Every timeline object in :mod:`opentimelineio.schema` is a :class:`SerializableObjectWithMetadata`.  :class:`.Timeline`, :class:`.SerializableCollection`, :class:`.Marker`, :class:`.Effect`, :class:`~MediaReference` and :class:`~Composable` derive from it directly.  The rest, such as :class:`.Track` and :class:`.Clip`, derive from one of those.
+
+:attr:`metadata` holds any extra information that OTIO itself does not model, such as IDs from a production tracking system.  It is written to and read from JSON along with the rest of the object.  To avoid clashes between tools, store each tool's data under its own top-level key.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    clip = otio.schema.Clip(
+        name="shot_010",
+        metadata={"my_studio": {"shot_id": "ABC_010"}},
+    )
+
+    # Metadata behaves like a dictionary, and can be changed in place
+    clip.metadata["my_studio"]["status"] = "final"
+    print(clip.metadata["my_studio"]["status"])     # final
+
+    # Metadata is kept when writing and reading JSON
+    restored = otio.core.SerializableObject.from_json_string(clip.to_json_string())
+    print(restored.metadata["my_studio"]["shot_id"])    # ABC_010
+)docstring")
         .def(
             py::init([](std::string name, py::object metadata) {
                 return new SOWithMetadata(name, py_to_any_dictionary(metadata));
@@ -393,11 +421,13 @@ The class of the returned object is set by the string's ``OTIO_SCHEMA`` key.  In
                 auto ptr = s->metadata().get_or_create_mutation_stamp();
                 return (AnyDictionaryProxy*) (ptr);
             },
-            py::return_value_policy::take_ownership)
+            py::return_value_policy::take_ownership,
+            R"docstring(Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.)docstring")
         .def_property(
             "name",
             [](SOWithMetadata* so) { return plain_string(so->name()); },
-            &SOWithMetadata::set_name);
+            &SOWithMetadata::set_name,
+            R"docstring(Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.)docstring");
 }
 
 static void

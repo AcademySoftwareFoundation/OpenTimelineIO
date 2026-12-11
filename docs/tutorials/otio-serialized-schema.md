@@ -906,14 +906,55 @@ parameters:
 *documentation*:
 
 ```
-None
+A :class:`Track` is a :class:`~Composition` that plays its children one after another, such as a 
+single video or audio track in a video editing applications.  Its children are usually 
+:class:`.Clip`, :class:`.Gap`, :class:`.Transition` and nested :class:`.Stack` objects.
+
+The track's duration is the sum of its children's durations.  A :class:`.Transition` overlaps the 
+items on either side of it, so it does not add to the duration.  To leave empty time on a track, add
+ a :class:`.Gap`.
+
+:attr:`kind` says what the track holds.  Use :attr:`Track.Kind.Video` (``"Video"``, the default) or 
+:attr:`Track.Kind.Audio` (``"Audio"``).  Other strings are allowed, but tools may not recognize 
+them.
+
+As with any :class:`~Item`, setting :attr:`~Item.source_range` trims the track to part of its 
+children's time.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps, with a dissolve between them
+    shot_a = otio.schema.Clip(name="shot_010", source_range=tr(rt(0, 24), rt(48, 24)))
+    shot_b = otio.schema.Clip(name="shot_020", source_range=tr(rt(0, 24), rt(24, 24)))
+    dissolve = otio.schema.Transition(in_offset=rt(6, 24), out_offset=rt(6, 24))
+
+    track = otio.schema.Track(name="V1", children=[shot_a, dissolve, shot_b])
+    print(track.kind)                                   # Video
+
+    # The transition does not add to the duration
+    print(track.duration())                             # RationalTime(72, 24)
+
+    # Find the items on either side of the transition
+    before, after = track.neighbors_of(dissolve)
+    print(before.name, after.name)                      # shot_010 shot_020
+
+    # An audio track
+    audio = otio.schema.Track(name="A1", kind=otio.schema.Track.Kind.Audio)
+    print(audio.kind)                                   # Audio
 ```
 
 parameters:
-- *color*: 
+- *color*: Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.
 - *effects*: The list of ``Effect`` objects applied to this item, such as time warps.
 - *enabled*: If true, an Item contributes to compositions. For example, when an audio/video clip is ``enabled=false`` the clip is muted/hidden on the timeline.
-- *kind*: 
+- *kind*: What the track holds, as a string.  Usually ``"Video"`` (:attr:`Track.Kind.Video`, the default) or ``"Audio"`` (:attr:`Track.Kind.Audio`).
 - *markers*: The list of ``Marker`` objects attached to this item.  Marker ranges are in the item's own time, the same as ``source_range``.
 - *metadata*: Dictionary of extra information about this object, such as IDs from other tools.  Keys must be strings.  Values can be ``None``, ``bool``, ``int``, ``float``, ``str``, lists, dictionaries, or OTIO objects such as ``RationalTime``.  Change it in place: the property itself cannot be replaced.
 - *name*: Human-readable name of this object, for example a clip or track name.  Empty by default.  It does not need to be unique.

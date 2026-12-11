@@ -1334,13 +1334,111 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
     auto track_class = py::class_<Track, Composition, managing_ptr<Track>>(
         m,
         "Track",
-        py::dynamic_attr());
+        py::dynamic_attr(),
+        R"docstring(
+A :class:`Track` is a :class:`~Composition` that plays its children one after another, such as a single video or audio track in a video editing applications.  Its children are usually :class:`.Clip`, :class:`.Gap`, :class:`.Transition` and nested :class:`.Stack` objects.
 
-    py::enum_<Track::NeighborGapPolicy>(track_class, "NeighborGapPolicy")
+The track's duration is the sum of its children's durations.  A :class:`.Transition` overlaps the items on either side of it, so it does not add to the duration.  To leave empty time on a track, add a :class:`.Gap`.
+
+:attr:`kind` says what the track holds.  Use :attr:`Track.Kind.Video` (``"Video"``, the default) or :attr:`Track.Kind.Audio` (``"Audio"``).  Other strings are allowed, but tools may not recognize them.
+
+As with any :class:`~Item`, setting :attr:`~Item.source_range` trims the track to part of its children's time.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # Two clips: 48 frames and 24 frames at 24 fps, with a dissolve between them
+    shot_a = otio.schema.Clip(name="shot_010", source_range=tr(rt(0, 24), rt(48, 24)))
+    shot_b = otio.schema.Clip(name="shot_020", source_range=tr(rt(0, 24), rt(24, 24)))
+    dissolve = otio.schema.Transition(in_offset=rt(6, 24), out_offset=rt(6, 24))
+
+    track = otio.schema.Track(name="V1", children=[shot_a, dissolve, shot_b])
+    print(track.kind)                                   # Video
+
+    # The transition does not add to the duration
+    print(track.duration())                             # RationalTime(72, 24)
+
+    # Find the items on either side of the transition
+    before, after = track.neighbors_of(dissolve)
+    print(before.name, after.name)                      # shot_010 shot_020
+
+    # An audio track
+    audio = otio.schema.Track(name="A1", kind=otio.schema.Track.Kind.Audio)
+    print(audio.kind)                                   # Audio
+)docstring");
+
+    auto neighbor_gap_policy = py::enum_<Track::NeighborGapPolicy>(
+        track_class,
+        "NeighborGapPolicy",
+        R"docstring(Chooses what :meth:`Track.neighbors_of` returns when a :class:`.Transition` is at the start or end of a track.
+
+A :class:`.Transition` blends from the item before it into the item after it.  When a transition is the first child of a track, there is no item before it.  When it is the last child, there is no item after it.  This policy decides what to return for that missing neighbor:
+
+* ``never`` (the default): return ``None``.
+* ``around_transitions``: return a new :class:`.Gap`, as if the track had empty time there.  The gap is as long as the part of the transition that sits past the edge of the track: its ``in_offset`` at the start, or its ``out_offset`` at the end.  The gap is not added to the track.
+
+The policy only matters when the item passed to :meth:`Track.neighbors_of` is a :class:`.Transition`.  For any other item, a missing neighbor is always ``None``.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+    Policy = otio.schema.Track.NeighborGapPolicy
+
+    # A fade in at the very start of the track, before the first clip
+    fade_in = otio.schema.Transition(in_offset=rt(12, 24), out_offset=rt(12, 24))
+    shot = otio.schema.Clip(name="shot_010", source_range=tr(rt(0, 24), rt(48, 24)))
+    track = otio.schema.Track(children=[fade_in, shot])
+
+    # The default policy: nothing comes before the transition
+    before, after = track.neighbors_of(fade_in)
+    print(before, after.name)                       # None shot_010
+
+    # around_transitions: a 12 frame gap stands in for the missing neighbor
+    before, after = track.neighbors_of(fade_in, Policy.around_transitions)
+    print(type(before).__name__, before.duration()) # Gap RationalTime(12, 24)
+
+    # The track itself is unchanged
+    print(len(track))                               # 2
+
+    # Each policy has a name and an integer value
+    print(Policy.around_transitions.name, Policy.around_transitions.value)
+    # around_transitions 1
+)docstring")
         .value(
             "around_transitions",
-            Track::NeighborGapPolicy::around_transitions)
-        .value("never", Track::NeighborGapPolicy::never);
+            Track::NeighborGapPolicy::around_transitions,
+            "Return a new :class:`.Gap` for a missing neighbor of a :class:`.Transition`.")
+        .value(
+            "never",
+            Track::NeighborGapPolicy::never,
+            "Return ``None`` for a missing neighbor.  The default.");
+
+    {
+        // Replace pybind11's undocumented ``name`` and ``value`` properties
+        // with documented ones that use the same getters.
+        auto property = py::module_::import("builtins").attr("property");
+        neighbor_gap_policy.attr("name") = property(
+            neighbor_gap_policy.attr("name").attr("fget"),
+            py::none(),
+            py::none(),
+            "The policy's name as a string, for example ``\"never\"``.");
+        neighbor_gap_policy.attr("value") = property(
+            neighbor_gap_policy.attr("value").attr("fget"),
+            py::none(),
+            py::none(),
+            "The policy's integer value: ``0`` for ``never``, ``1`` for ``around_transitions``.");
+    }
 
     track_class
         .def(
@@ -1368,8 +1466,16 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
             "kind"_a         = std::string(Track::Kind::video),
             py::arg_v("metadata"_a = py::none()),
             "color"_a = std::nullopt)
-        .def_property("kind", &Track::kind, &Track::set_kind)
-        .def_property("color", &Track::color, &Track::set_color)
+        .def_property(
+            "kind",
+            &Track::kind,
+            &Track::set_kind,
+            R"docstring(What the track holds, as a string.  Usually ``"Video"`` (:attr:`Track.Kind.Video`, the default) or ``"Audio"`` (:attr:`Track.Kind.Audio`).)docstring")
+        .def_property(
+            "color",
+            &Track::color,
+            &Track::set_color,
+            "Optional ``Color`` used to display this item in a user interface, or ``None``.  It has no effect on the image.")
         .def(
             "neighbors_of",
             [](Track* t, Composable* item, Track::NeighborGapPolicy policy) {
@@ -1380,9 +1486,18 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
                     py::cast(result.second.take_value()));
             },
             "item"_a,
-            "policy"_a = Track::NeighborGapPolicy::never);
+            "policy"_a = Track::NeighborGapPolicy::never,
+            R"docstring(Return the children just before and just after ``item``, as a ``(before, after)`` tuple.
 
-    py::class_<Track::Kind>(track_class, "Kind")
+If ``item`` is the first or last child, the missing neighbor is ``None``, unless ``policy`` is :attr:`NeighborGapPolicy.around_transitions` and ``item`` is a :class:`.Transition`.  Raises an error if ``item`` is not a child of this track.
+
+:param item: A child of this track.
+:param policy: A :class:`NeighborGapPolicy`.  Defaults to :attr:`NeighborGapPolicy.never`.)docstring");
+
+    py::class_<Track::Kind>(
+        track_class,
+        "Kind",
+        R"docstring(Standard values for :attr:`Track.kind`: ``Track.Kind.Video`` is ``"Video"`` and ``Track.Kind.Audio`` is ``"Audio"``.  Also available as ``otio.schema.TrackKind``.)docstring")
         .def_property_readonly_static(
             "Audio",
             [](py::object /* self */) { return Track::Kind::audio; })

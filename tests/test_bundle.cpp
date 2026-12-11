@@ -480,11 +480,14 @@ main(int argc, char** argv)
 
     tests.add_test("test_otioz_media_policy", [] {
 
-        // Create a timeline with file and non-file references
+        // Create a timeline with file, non-file and generator references;
+        // generators have no media, so the policy keeps them as they are
         auto tl = create_simple_timeline();
         find_clip_by_name(tl, "video clip 1")->set_media_reference(
             new ExternalReference("video1.mov"));
         find_clip_by_name(tl, "video clip 2")->set_media_reference(
+            new ExternalReference("https://example.com/video2.mov"));
+        find_clip_by_name(tl, "audio clip 1")->set_media_reference(
             new GeneratorReference(
                 "gradient",
                 "gradient",
@@ -493,7 +496,13 @@ main(int argc, char** argv)
                 {
                     { "meta", "data" }
                 }));
-        
+        auto const assert_generator_kept = [](Timeline* result) {
+            auto gen = dynamic_cast<GeneratorReference*>(
+                find_clip_by_name(result, "audio clip 1")->media_reference());
+            assertNotNull(gen);
+            assertEqual(gen->generator_kind(), std::string("gradient"));
+        };
+
         // error_if_not_file
         {
             TempDir temp;
@@ -507,6 +516,31 @@ main(int argc, char** argv)
             OTIO_NS::ErrorStatus error;
             assertFalse(dry_run(tl, write_options, &error).has_value());
             assertFalse(write_otioz(tl, otioz_path, write_options, &error));
+        }
+
+        // error_if_not_file, with only file and generator references
+        {
+            TempDir temp;
+            SerializableObject::Retainer<Timeline> tl2(
+                dynamic_cast<Timeline*>(tl->clone()));
+            find_clip_by_name(tl2, "video clip 2")->set_media_reference(
+                new ExternalReference("video2.mov"));
+            create_refs(tl2, temp.path());
+
+            std::string const otioz_path =
+                to_utf8(temp.path() / "error_if_not_file_generator.otioz");
+            WriteOptions write_options;
+            write_options.relative_media_base_dir = to_utf8(temp.path());
+            write_options.policy = MediaReferencePolicy::error_if_not_file;
+            OTIO_NS::ErrorStatus error;
+            assertTrue(dry_run(tl2, write_options, &error).has_value());
+            assertTrue(write_otioz(tl2, otioz_path, write_options, &error));
+
+            SerializableObject::Retainer<Timeline> result(
+                dynamic_cast<Timeline*>(
+                    read_otioz(otioz_path, ReadOptions(), &error)));
+            assertNotNull(result);
+            assert_generator_kept(result);
         }
 
         // missing_if_not_file
@@ -529,6 +563,7 @@ main(int argc, char** argv)
             assertNotNull(result);
             assertNotNull(dynamic_cast<MissingReference*>(
                 find_clip_by_name(result, "video clip 2")->media_reference()));
+            assert_generator_kept(result);
         }
         
         // all_missing
@@ -553,6 +588,7 @@ main(int argc, char** argv)
                 find_clip_by_name(result, "video clip 1")->media_reference()));
             assertNotNull(dynamic_cast<MissingReference*>(
                 find_clip_by_name(result, "video clip 2")->media_reference()));
+            assert_generator_kept(result);
         }
     });
 

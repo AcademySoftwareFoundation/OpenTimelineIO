@@ -103,6 +103,39 @@ class OTIODTester(unittest.TestCase, otio_test_utils.OTIOAssertions):
                     relative_media_base_dir=temp_dir,
                     media_policy="not_a_policy")
 
+    def test_generator_reference_kept(self):
+        # A generator has no media to bundle, so whatever the policy it is
+        # neither an error nor turned into a missing reference.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tl = otio.schema.Timeline()
+            tr = otio.schema.Track()
+            tl.tracks.append(tr)
+            cl = otio.schema.Clip(
+                name="bars",
+                source_range=otio.opentime.TimeRange(
+                    otio.opentime.RationalTime(0, 24),
+                    otio.opentime.RationalTime(24, 24)))
+            cl.media_reference = otio.schema.GeneratorReference(
+                name="bars",
+                generator_kind="SMPTEBars",
+                parameters={"pattern": "full"})
+            tr.append(cl)
+
+            for policy in ("error_if_not_file",
+                           "missing_if_not_file",
+                           "all_missing"):
+                otiod_path = os.path.join(temp_dir, policy + ".otiod")
+                otio.adapters.write_to_file(
+                    tl,
+                    otiod_path,
+                    relative_media_base_dir=temp_dir,
+                    media_policy=policy)
+                result = otio.adapters.read_from_file(otiod_path)
+                ref = list(result.find_clips())[0].media_reference
+                self.assertIsInstance(ref, otio.schema.GeneratorReference)
+                self.assertEqual(ref.generator_kind, "SMPTEBars")
+                self.assertEqual(ref.parameters["pattern"], "full")
+
     def test_bundle_module(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             tl = otio.schema.Timeline()

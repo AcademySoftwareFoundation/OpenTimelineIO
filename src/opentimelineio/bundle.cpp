@@ -5,6 +5,7 @@
 
 #include "opentimelineio/clip.h"
 #include "opentimelineio/externalReference.h"
+#include "opentimelineio/generatorReference.h"
 #include "opentimelineio/imageSequenceReference.h"
 #include "opentimelineio/missingReference.h"
 #include "opentimelineio/stringUtils.h"
@@ -247,9 +248,11 @@ namespace bundle {
                         original_target_url = file_from_url(seq->target_url_for_image_number(0));
                     }
                     
-                    // Handle the policy for this reference
+                    // Handle the policy for this reference; missing and
+                    // generator references have no media, so are kept as is
                     if (ref.second &&
-                        !dynamic_retainer_cast<MissingReference>(ref.second))
+                        !dynamic_retainer_cast<MissingReference>(ref.second) &&
+                        !dynamic_retainer_cast<GeneratorReference>(ref.second))
                     {
                         switch (policy)
                         {
@@ -437,6 +440,18 @@ namespace bundle {
                 file_info.compression_method = MZ_COMPRESS_METHOD_DEFLATE;
                 file_info.flag = MZ_ZIP_FLAG_UTF8;
 
+                // minizip-ng only fills in permissions for entries added
+                // from a file, and a mode of 0 extracts as an unreadable
+                // file, so give this one ordinary ones (rw-r--r--). Unix
+                // modes go in the high 16 bits, as mz_zip_writer_add_file
+                // does; DOS and NTFS hosts have none.
+                uint8_t const host = MZ_HOST_SYSTEM(file_info.version_madeby);
+                if (host != MZ_HOST_SYSTEM_MSDOS &&
+                    host != MZ_HOST_SYSTEM_WINDOWS_NTFS)
+                {
+                    file_info.external_fa = 0100644u << 16;
+                }
+
                 if (mz_zip_writer_add_buffer(
                         _writer,
                         const_cast<char*>(text.data()),
@@ -578,6 +593,17 @@ namespace bundle {
                 if (mz_zip_reader_entry_save_file(_reader, path.c_str()) != MZ_OK)
                     throw std::runtime_error("cannot extract zip entry in '" +
                         _path + "' to '" + path + "'");
+
+                // Make sure the extracted file is readable whatever
+                // permissions the zip recorded: bundles from older OTIO have
+                // none on content.otio and version.txt.
+                std::error_code ec;
+                std::filesystem::permissions(
+                    from_utf8(path),
+                    std::filesystem::perms::owner_read |
+                        std::filesystem::perms::owner_write,
+                    std::filesystem::perm_options::add,
+                    ec);
             }
 
         private:

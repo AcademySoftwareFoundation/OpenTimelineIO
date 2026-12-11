@@ -12,7 +12,6 @@ import sys
 import zipfile
 import pathlib
 import tempfile
-import zipfile
 from unittest import mock
 
 import opentimelineio as otio
@@ -105,7 +104,6 @@ class OTIOZTester(unittest.TestCase, otio_test_utils.OTIOAssertions):
             self.assertGreater(size, 1000)
             self.assertFalse(os.path.exists(otioz_path))
 
-
     @unittest.skipIf(sys.platform == "win32", "no Unix permissions")
     def test_text_entry_permissions(self):
         """content.otio and version.txt are written from memory, and must
@@ -150,6 +148,7 @@ class OTIOZTester(unittest.TestCase, otio_test_utils.OTIOAssertions):
             for name in ("content.otio", "version.txt"):
                 mode = os.stat(os.path.join(extract_path, name)).st_mode
                 self.assertTrue(mode & stat.S_IRUSR, name)
+
 
 if __name__ == "__main__":
     unittest.main()

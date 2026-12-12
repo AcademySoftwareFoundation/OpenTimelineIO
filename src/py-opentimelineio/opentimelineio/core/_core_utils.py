@@ -301,6 +301,13 @@ def _add_mutable_sequence_methods(
                 self.__delitem__(i)
 
     def insert(self, index, item):
+        """Insert ``item`` before position ``index``, like
+        :meth:`list.insert`.
+
+        For a :class:`~opentimelineio.core.Composition`, the item's parent
+        becomes this composition.  A ``ValueError`` is raised if the item
+        already has a parent.
+        """
         self.__internal_insert(
             index, conversion_func(item)
             if conversion_func else item

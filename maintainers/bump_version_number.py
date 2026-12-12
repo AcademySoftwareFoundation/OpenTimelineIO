@@ -110,13 +110,13 @@ def main():
             )
         changes.append((path, content))
 
-    # update the setup.py, keeping the .dev1 suffix if it is there
-    with open("setup.py") as fi:
+    # update the pyproject.toml, keeping the .dev1 suffix if it is there
+    with open("pyproject.toml") as fi:
         content = fi.read()
-    changes.append(("setup.py", _replace_once(
-        "setup.py",
+    changes.append(("pyproject.toml", _replace_once(
+        "pyproject.toml",
         content,
-        r'("version": ")\d+\.\d+\.\d+((\.dev1)?",)',
+        r'(?m)^(version = ")\d+\.\d+\.\d+((\.dev1)?")',
         r"\g<1>{}.{}.{}\g<2>".format(major, minor, patch)
     )))
 

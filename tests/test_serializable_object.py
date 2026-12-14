@@ -29,6 +29,34 @@ class OpenTimeTypeSerializerTest(unittest.TestCase):
         decoded = otio.adapters.otio_json.read_from_string(encoded)
         self.assertEqual(tt, decoded)
 
+    def test_serialize_time_roundtrip_non_integer_values(self):
+        # The reader must parse doubles at full precision so that values
+        # written by the serializer come back bit-identical.
+        rate = 23.976024627685547
+        start = otio.opentime.RationalTime(30, 24.0).rescaled_to(rate)
+        tr = otio.opentime.TimeRange(
+            start,
+            otio.opentime.RationalTime(0, rate)
+        )
+        for obj in (start, tr):
+            encoded = otio.adapters.otio_json.write_to_string(obj)
+            decoded = otio.adapters.otio_json.read_from_string(encoded)
+            self.assertEqual(obj, decoded)
+
+        clip = otio.schema.Clip(name="test", source_range=tr)
+        clip2 = otio.schema.Clip.from_json_string(clip.to_json_string())
+        self.assertEqual(
+            clip.source_range.start_time.value,
+            clip2.source_range.start_time.value
+        )
+        self.assertEqual(clip.source_range, clip2.source_range)
+
+        meta = {"x": 29.970030784606934, "y": 0.1 + 0.2}
+        clip.metadata.update(meta)
+        clip3 = otio.schema.Clip.from_json_string(clip.to_json_string())
+        self.assertEqual(clip3.metadata["x"], meta["x"])
+        self.assertEqual(clip3.metadata["y"], meta["y"])
+
 
 class SerializableObjTest(unittest.TestCase, otio_test_utils.OTIOAssertions):
     def test_cons(self):

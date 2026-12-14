@@ -907,7 +907,7 @@ parameters:
 
 ```
 A :class:`Track` is a :class:`~Composition` that plays its children one after another, such as a 
-single video or audio track in a video editing applications.  Its children are usually 
+single video or audio track in a video editing application.  Its children are usually 
 :class:`.Clip`, :class:`.Gap`, :class:`.Transition` and nested :class:`.Stack` objects.
 
 The track's duration is the sum of its children's durations.  A :class:`.Transition` overlaps the 

@@ -1336,7 +1336,7 @@ The default is ``False``.  :class:`.Transition` for example, returns ``True``.)d
         "Track",
         py::dynamic_attr(),
         R"docstring(
-A :class:`Track` is a :class:`~Composition` that plays its children one after another, such as a single video or audio track in a video editing applications.  Its children are usually :class:`.Clip`, :class:`.Gap`, :class:`.Transition` and nested :class:`.Stack` objects.
+A :class:`Track` is a :class:`~Composition` that plays its children one after another, such as a single video or audio track in a video editing application.  Its children are usually :class:`.Clip`, :class:`.Gap`, :class:`.Transition` and nested :class:`.Stack` objects.
 
 The track's duration is the sum of its children's durations.  A :class:`.Transition` overlaps the items on either side of it, so it does not add to the duration.  To leave empty time on a track, add a :class:`.Gap`.
 
@@ -1373,7 +1373,7 @@ Sample Code:
     print(audio.kind)                                   # Audio
 )docstring");
 
-    auto neighbor_gap_policy = py::enum_<Track::NeighborGapPolicy>(
+    py::enum_<Track::NeighborGapPolicy>(
         track_class,
         "NeighborGapPolicy",
         R"docstring(Chooses what :meth:`Track.neighbors_of` returns when a :class:`.Transition` is at the start or end of a track.
@@ -1408,12 +1408,6 @@ Sample Code:
     before, after = track.neighbors_of(fade_in, Policy.around_transitions)
     print(type(before).__name__, before.duration()) # Gap RationalTime(12, 24)
 
-    # The track itself is unchanged
-    print(len(track))                               # 2
-
-    # Each policy has a name and an integer value
-    print(Policy.around_transitions.name, Policy.around_transitions.value)
-    # around_transitions 1
 )docstring")
         .value(
             "around_transitions",
@@ -1423,22 +1417,6 @@ Sample Code:
             "never",
             Track::NeighborGapPolicy::never,
             "Return ``None`` for a missing neighbor.  The default.");
-
-    {
-        // Replace pybind11's undocumented ``name`` and ``value`` properties
-        // with documented ones that use the same getters.
-        auto property = py::module_::import("builtins").attr("property");
-        neighbor_gap_policy.attr("name") = property(
-            neighbor_gap_policy.attr("name").attr("fget"),
-            py::none(),
-            py::none(),
-            "The policy's name as a string, for example ``\"never\"``.");
-        neighbor_gap_policy.attr("value") = property(
-            neighbor_gap_policy.attr("value").attr("fget"),
-            py::none(),
-            py::none(),
-            "The policy's integer value: ``0`` for ``never``, ``1`` for ``around_transitions``.");
-    }
 
     track_class
         .def(

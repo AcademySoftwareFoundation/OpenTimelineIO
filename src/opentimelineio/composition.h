@@ -116,6 +116,9 @@ public:
         ErrorStatus*      error_status = nullptr) const;
 
     /// @brief Return the trimmed range of the given child.
+    ///
+    /// Returns std::nullopt if the child is trimmed out entirely, or if
+    /// there is an error.
     OTIO_API std::optional<TimeRange> trimmed_range_of_child(
         Composable const* child,
         ErrorStatus*      error_status = nullptr) const;

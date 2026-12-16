@@ -26,3 +26,8 @@ from . import (
     url_utils,
     versioning,
 )
+
+__version__ = "${version}"
+__author__ = "Contributors to the OpenTimelineIO project"
+__author_email__ = "otio-discussion@lists.aswf.io"
+__license__ = "Apache 2.0 License"

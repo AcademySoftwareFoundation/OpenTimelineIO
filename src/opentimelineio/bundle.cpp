@@ -594,16 +594,25 @@ namespace bundle {
                     throw std::runtime_error("cannot extract zip entry in '" +
                         _path + "' to '" + path + "'");
 
-                // Make sure the extracted file is readable whatever
-                // permissions the zip recorded: bundles from older OTIO have
-                // none on content.otio and version.txt.
+                // Bundles from older OTIO have no permissions on
+                // content.otio and version.txt, which extract as files the
+                // owner cannot read. Give such files owner read and write;
+                // leave any the owner can read, such as entries stored
+                // read-only on purpose, as the zip recorded them.
                 std::error_code ec;
-                std::filesystem::permissions(
-                    from_utf8(path),
-                    std::filesystem::perms::owner_read |
-                        std::filesystem::perms::owner_write,
-                    std::filesystem::perm_options::add,
-                    ec);
+                auto const file_path = from_utf8(path);
+                auto const st = std::filesystem::status(file_path, ec);
+                if (!ec &&
+                    (st.permissions() & std::filesystem::perms::owner_read) ==
+                        std::filesystem::perms::none)
+                {
+                    std::filesystem::permissions(
+                        file_path,
+                        std::filesystem::perms::owner_read |
+                            std::filesystem::perms::owner_write,
+                        std::filesystem::perm_options::add,
+                        ec);
+                }
             }
 
         private:

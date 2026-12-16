@@ -149,6 +149,29 @@ class OTIOZTester(unittest.TestCase, otio_test_utils.OTIOAssertions):
                 mode = os.stat(os.path.join(extract_path, name)).st_mode
                 self.assertTrue(mode & stat.S_IRUSR, name)
 
+    @unittest.skipIf(sys.platform == "win32", "no Unix permissions")
+    def test_extract_keeps_read_only_entries(self):
+        """Entries the owner can read keep the permissions the zip
+        recorded, so read-only ones are not made writable."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            otioz_path = os.path.join(temp_dir, "read_only.otioz")
+            content = otio.adapters.write_to_string(
+                otio.schema.Timeline(), "otio_json")
+            with zipfile.ZipFile(otioz_path, "w") as z:
+                for name, data in (("version.txt", "1.0.0"),
+                                   ("content.otio", content)):
+                    info = zipfile.ZipInfo(name)
+                    info.create_system = 3      # Unix, r--r--r--
+                    info.external_attr = (stat.S_IFREG | 0o444) << 16
+                    z.writestr(info, data)
+
+            extract_path = os.path.join(temp_dir, "extracted")
+            otio.adapters.read_from_file(
+                otioz_path, extract_to_directory=extract_path)
+            for name in ("content.otio", "version.txt"):
+                mode = os.stat(os.path.join(extract_path, name)).st_mode
+                self.assertEqual(stat.S_IMODE(mode), 0o444, name)
+
 
 if __name__ == "__main__":
     unittest.main()

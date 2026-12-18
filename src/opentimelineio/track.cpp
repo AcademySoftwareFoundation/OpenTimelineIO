@@ -234,9 +234,9 @@ Track::range_of_all_children(ErrorStatus* error_status) const
     {
         rate = transition->in_offset().rate();
     }
-    else if (auto item = dynamic_retainer_cast<Item>(first_child))
+    else
     {
-        rate = item->trimmed_range(error_status).duration().rate();
+        rate = first_child->duration(error_status).rate();
         if (is_error(error_status))
         {
             return result;
@@ -252,18 +252,16 @@ Track::range_of_all_children(ErrorStatus* error_status) const
                 last_end_time - transition->in_offset(),
                 transition->out_offset() + transition->in_offset());
         }
-        else if (auto item = dynamic_retainer_cast<Item>(child))
+        else
         {
-            auto last_range = TimeRange(
-                last_end_time,
-                item->trimmed_range(error_status).duration());
+            auto duration = child->duration(error_status);
+            if (is_error(error_status))
+            {
+                return result;
+            }
+            auto last_range = TimeRange(last_end_time, duration);
             result[child] = last_range;
             last_end_time = last_range.end_time_exclusive();
-        }
-
-        if (is_error(error_status))
-        {
-            return result;
         }
     }
 

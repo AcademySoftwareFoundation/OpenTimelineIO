@@ -1755,6 +1755,19 @@ class TrackTest(unittest.TestCase, otio_test_utils.OTIOAssertions):
         track = otio.schema.Track()
         self.assertEqual(track.range_of_all_children(), {})
 
+    def test_track_reports_child_without_duration(self):
+        duration = otio.opentime.RationalTime(24, 24)
+        for index in range(3):
+            with self.subTest(index=index):
+                children = [otio.schema.Gap(duration=duration) for _ in range(2)]
+                children.insert(index, otio.core.Composable(name="No duration"))
+                track = otio.schema.Track(children=children)
+
+                with self.assertRaisesRegex(ValueError, "Cannot determine duration"):
+                    track.range_of_all_children()
+                with self.assertRaisesRegex(ValueError, "Cannot determine duration"):
+                    track.child_at_time(otio.opentime.RationalTime(12, 24))
+
 
 class EdgeCases(unittest.TestCase):
 

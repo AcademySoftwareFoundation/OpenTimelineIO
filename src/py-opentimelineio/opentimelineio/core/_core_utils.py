@@ -376,8 +376,32 @@ def __setattr__(self, key, value):
 SerializableObject.__setattr__ = __setattr__
 
 
-# Decorator that adds a function into a class.
 def add_method(cls):
+    """Decorator that adds a function to an existing class as a method.
+
+    OTIO uses this to add Python methods to classes that are defined in C++.  The
+    method is available on every instance, including those that already exist.  If
+    the class already has a method with the same name, it is replaced.
+
+    The decorated function can only be used as a method afterwards.  Its own name is
+    set to ``None``.
+
+    Sample Code:
+
+    .. code-block:: python
+
+        import opentimelineio as otio
+
+        @otio.core.add_method(otio.schema.Clip)
+        def shot_number(self):
+            # The number at the end of the clip's name
+            return int(self.name.split("_")[-1])
+
+        clip = otio.schema.Clip(name="shot_010")
+        print(clip.shot_number())       # 10
+
+    :param type cls: The class to add the method to.
+    """
     def decorator(func):
         setattr(cls, func.__name__, func)
     return decorator

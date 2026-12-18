@@ -83,7 +83,7 @@ Python Example:
 ```python
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.2"
+  _serializable_label = "SimpleClass.2"
   my_field = otio.core.serializable_field("new_field", int)
 
 @otio.core.upgrade_function_for(SimpleClass, 2)
@@ -116,7 +116,7 @@ otio::TypeRegistry::instance().register_downgrade_function(
 Python Example:
 
 ```python
-@otio.core.upgrade_function_for(SimpleClass, 2)
+@otio.core.downgrade_function_from(SimpleClass, 2)
 def downgrade_two_to_one(data):
   return {"my_field" : data["new_field"] }
 ```
@@ -257,7 +257,7 @@ import opentimelineio as otio
 
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.1"
+  _serializable_label = "SimpleClass.1"
   my_field = otio.core.serializable_field("my_field", int)
 ```
 
@@ -270,7 +270,7 @@ And `my_field` needs to be renamed to `new_field`.  To do this:
 ```python
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.2"
+  _serializable_label = "SimpleClass.2"
   new_field = otio.core.serializable_field("new_field", int)
 
 @otio.core.upgrade_function_for(SimpleClass, 2)
@@ -287,7 +287,7 @@ Changing it again, now `new_field` becomes `even_newer_field`.
 ```python
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.2"
+  _serializable_label = "SimpleClass.3"
   even_newer_field = otio.core.serializable_field("even_newer_field", int)
 
 @otio.core.upgrade_function_for(SimpleClass, 2)
@@ -316,7 +316,7 @@ Starting from the same class:
 ```python
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.1"
+  _serializable_label = "SimpleClass.1"
   my_field = otio.core.serializable_field("my_field", int)
 ```
 
@@ -331,7 +331,7 @@ Example of adding a field (`other_field`):
 ```python
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.2"
+  _serializable_label = "SimpleClass.2"
   my_field = otio.core.serializable_field("my_field", int)
   other_field = otio.core.serializable_field("other_field", int)
 ```
@@ -341,7 +341,7 @@ Removing a field (`my_field`):
 ```python
 @otio.core.register_type
 class SimpleClass(otio.core.SerializableObject):
-  serializable_label = "SimpleClass.3"
+  _serializable_label = "SimpleClass.3"
   other_field = otio.core.serializable_field("other_field", int)
 ```
 

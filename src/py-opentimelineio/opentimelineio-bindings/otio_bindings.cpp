@@ -240,13 +240,27 @@ PYBIND11_MODULE(_otio, m)
                 return any_to_py(result, true /*top_level*/);
             },
             "input"_a,
-            R"docstring(Deserialize json string to in-memory objects.
+            R"docstring(Read an OTIO JSON string and return the object it contains.
 
-:param str input: json string to deserialize
+The ``OTIO_SCHEMA`` key sets the class of the returned object, which is usually a :class:`.Timeline` or a :class:`.SerializableCollection`.  Data written with an older schema version is upgraded as it is read.  If the schema name is not registered, an ``UnknownSchema`` is returned.
 
-:returns: root object in the string (usually a Timeline or SerializableCollection)
+Invalid JSON raises a ``ValueError``.  A schema version newer than the registered one raises an ``UnsupportedSchemaError``.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    text = otio.core.serialize_json_to_string(otio.schema.Clip(name="shot_010"))
+
+    clip = otio.core.deserialize_json_from_string(text)
+    print(type(clip).__name__, clip.name)       # Clip shot_010
+
+:param str input: The JSON text to read.
+
+:returns: The root object in the string.
 :rtype: SerializableObject
-
 )docstring")
         .def(
             "deserialize_json_from_file",
@@ -259,13 +273,26 @@ PYBIND11_MODULE(_otio, m)
                 return any_to_py(result, true /*top_level*/);
             },
             "filename"_a,
-            R"docstring(Deserialize json file to in-memory objects.
+            R"docstring(Read an OTIO JSON file and return the object it contains.
 
-:param str filename: path to json file to read
+This works like :func:`~opentimelineio.core.deserialize_json_from_string`, but reads from a file.  A file that cannot be opened raises an ``OSError``, such as ``FileNotFoundError``.  To read other file formats, use :func:`opentimelineio.adapters.read_from_file` instead.
 
-:returns: root object in the file (usually a Timeline or SerializableCollection)
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    timeline = otio.schema.Timeline(name="my_edit")
+    otio.core.serialize_json_to_file(timeline, "my_edit.otio")
+
+    restored = otio.core.deserialize_json_from_file("my_edit.otio")
+    print(restored.name)                        # my_edit
+
+:param str filename: Path of the file to read.
+
+:returns: The root object in the file.
 :rtype: SerializableObject
-
 )docstring");
 
     py::class_<PyAny>(m, "PyAny")
@@ -311,21 +338,99 @@ PYBIND11_MODULE(_otio, m)
         "set_type_record",
         &set_type_record,
         "serializable_obejct"_a,
-        "schema_name"_a);
+        "schema_name"_a,
+        R"docstring(Set which registered schema an object belongs to.
+
+The schema decides the name and version that are written to the object's ``OTIO_SCHEMA`` key.  It does not change the object's Python class or its fields.
+
+This is not usually called directly.  Classes registered with :func:`~opentimelineio.core.register_type` call it whenever an instance is created.
+
+Raises a ``ValueError`` if ``schema_name`` is not registered.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    @otio.core.register_type
+    class Shot(otio.core.SerializableObject):
+        _serializable_label = "Shot.1"
+
+    so = otio.core.SerializableObject()
+    print(so.schema_name())                     # SerializableObject
+
+    otio.core.set_type_record(so, "Shot")
+    print(so.schema_name())                     # Shot
+
+:param SerializableObject serializable_obejct: The object to change.
+:param str schema_name: Name of a registered schema, without the version.
+)docstring");
     m.def(
         "install_external_keepalive_monitor",
         &install_external_keepalive_monitor,
         "so"_a,
-        "apply_now"_a);
+        "apply_now"_a,
+        R"docstring(Keep an object's Python instance alive for as long as C++ is using the object.
+
+OTIO objects are C++ objects with a Python instance wrapped around them.  Anything stored only on the Python instance, such as an attribute that is not part of the schema, would be lost if Python discarded the instance while a parent :class:`~Composition` still held the C++ object.  The monitor prevents that, and lets go once C++ no longer needs the object.
+
+This is not usually called directly.  OTIO installs the monitor for you, and applies it whenever an attribute is set on an object.  Calling it more than once on the same object is harmless.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    track = otio.schema.Track(children=[otio.schema.Clip(name="shot_010")])
+
+    # Setting an attribute applies the monitor, so the clip's Python instance
+    # is kept, even though no Python variable refers to it
+    track[0].my_note = "check the color"
+    print(track[0].my_note)                     # check the color
+
+:param SerializableObject so: The object to monitor.
+:param bool apply_now: If ``True``, check straight away whether the Python instance needs to be kept.  If ``False``, wait until C++ starts or stops sharing the object.
+)docstring");
     m.def(
         "instance_from_schema",
         &instance_from_schema,
         "schema_name"_a,
         "schema_version"_a,
         "data"_a,
-        R"docstring(
-Return an instance of the schema from data in the data_dict.
+        R"docstring(Create an object from a schema name, a schema version and a dictionary of its fields.
 
+This is useful for creating objects from a schemadef plugin without importing its Python module.  If ``schema_version`` is older than the registered version, the upgrade functions are run on a copy of ``data`` first.  If the schema name is not registered, an ``UnknownSchema`` is returned.
+
+``data`` uses the field names found in the JSON, which can differ from the arguments of the class.  They must match the layout of ``schema_version``.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    marker = otio.core.instance_from_schema(
+        "Marker", 2, {"name": "fix_me", "marked_range": tr(rt(10, 24), rt(1, 24))}
+    )
+    print(type(marker).__name__, marker.name)   # Marker fix_me
+
+    # Version 1 of Marker stored its range in a field called "range"
+    old = otio.core.instance_from_schema(
+        "Marker", 1, {"name": "old", "range": tr(rt(10, 24), rt(1, 24))}
+    )
+    print(old.marked_range == marker.marked_range)  # True
+
+:param str schema_name: Name of the schema, for example ``"Marker"``.
+:param int schema_version: Version of the schema that ``data`` was written for.
+:param dict data: The object's fields.
+
+:returns: The new object.
+:rtype: SerializableObject
 :raises UnsupportedSchemaError: when the requested schema version is greater than the registered schema version.
 )docstring");
     m.def(
@@ -335,10 +440,25 @@ Return an instance of the schema from data in the data_dict.
             TypeRegistry::instance().type_version_map(tmp);
             return tmp;
         },
-        R"docstring(Fetch the currently registered schemas and their versions.
+        R"docstring(Return the name and current version of every registered schema.
 
-:returns: Map of all registered schema names to their current versions.
-:rtype: dict[str, int])docstring");
+This includes OTIO's own schemas, and any added with :func:`~opentimelineio.core.register_type`.  For the versions used by earlier OTIO releases, see :func:`~opentimelineio.core.release_to_schema_version_map`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    versions = otio.core.type_version_map()
+    print(versions["Clip"])                     # 2
+
+    # Check whether a schema is available
+    print("MyStudioShot" in versions)           # False
+
+:returns: Dictionary mapping each schema name to its current version.
+:rtype: dict[str, int]
+)docstring");
     m.def(
         "register_upgrade_function",
         &register_upgrade_function,
@@ -354,22 +474,89 @@ Return an instance of the schema from data in the data_dict.
     m.def(
         "release_to_schema_version_map",
         []() { return label_to_schema_version_map(CORE_VERSION_MAP); },
-        R"docstring(Fetch the compiled in CORE_VERSION_MAP.  
+        R"docstring(Return the schema versions used by each OTIO release.
 
-The CORE_VERSION_MAP maps OTIO release versions to maps of schema name to schema version and is autogenerated by the OpenTimelineIO build and release system.  For example: `{"0.15.0": {"Clip": 2, ...}}`
+The result is keyed by release, for example ``{"0.15.0": {"Clip": 2, ...}}``.  Pass the entry for one release as the ``schema_version_targets`` of :func:`~opentimelineio.core.serialize_json_to_string` or :func:`~opentimelineio.core.serialize_json_to_file` to write JSON that the older release can read.
 
-:returns: dictionary mapping core version label to schema_version_map
-:rtype: dict[str, dict[str, int]])docstring");
+The map is the ``CORE_VERSION_MAP`` that is compiled into OTIO.  It only covers OTIO's own schemas, not those added by plugins.  To use version sets from a plugin manifest as well, see :func:`opentimelineio.versioning.fetch_map`.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    releases = otio.core.release_to_schema_version_map()
+    print(releases["0.14.0"]["Clip"])           # 1
+    print(releases["0.15.0"]["Clip"])           # 2
+
+    # Write a clip that OTIO 0.14.0 can read
+    clip = otio.schema.Clip(name="shot_010")
+    text = otio.core.serialize_json_to_string(clip, releases["0.14.0"])
+    print('"OTIO_SCHEMA": "Clip.1"' in text)    # True
+
+:returns: Dictionary mapping each release to a dictionary of schema names and versions.
+:rtype: dict[str, dict[str, int]]
+)docstring");
     m.def(
         "flatten_stack",
         [](Stack* s) { return flatten_stack(s, ErrorStatusHandler()); },
-        "in_stack"_a);
+        "in_stack"_a,
+        R"docstring(Flatten the tracks of a :class:`.Stack` into a single new :class:`.Track`.
+
+The result holds what is seen when looking down from the top of the stack.  The last track is the top one.  Wherever it has a :class:`.Gap` or a disabled item, the track beneath shows through.  Disabled tracks are skipped.
+
+The new track is named ``"Flattened"`` and holds copies, so the original stack is not changed.  Items that are partly covered are trimmed, and can be split into several pieces.  Nested compositions are copied as they are, not flattened.  The :attr:`~Item.source_range` of the stack and of its tracks is ignored.
+
+Every child of the stack must be a :class:`.Track`.  Anything else raises a ``ValueError``.
+
+Also available as ``otio.algorithms.flatten_stack``.
+
+Sample Code:
+
+.. code-block:: python
+
+    import opentimelineio as otio
+
+    rt = otio.opentime.RationalTime
+    tr = otio.opentime.TimeRange
+
+    # A 72 frame shot, with a 24 frame title over the middle of it
+    shot = otio.schema.Clip(name="shot_010", source_range=tr(rt(0, 24), rt(72, 24)))
+    title = otio.schema.Clip(name="title", source_range=tr(rt(0, 24), rt(24, 24)))
+
+    v1 = otio.schema.Track(name="V1", children=[shot])
+    v2 = otio.schema.Track(name="V2", children=[otio.schema.Gap(duration=rt(24, 24)), title])
+    stack = otio.schema.Stack(children=[v1, v2])
+
+    # The title splits the shot in two
+    flat = otio.core.flatten_stack(stack)
+    print([clip.name for clip in flat])         # ['shot_010', 'title', 'shot_010']
+
+    # Flatten a list of tracks instead of a stack
+    flat = otio.core.flatten_stack([v1, v2])
+    print(len(flat))                            # 3
+
+:param Stack in_stack: The stack to flatten.
+
+:returns: The flattened track.
+:rtype: Track
+)docstring");
     m.def(
         "flatten_stack",
         [](std::vector<Track*> tracks) {
             return flatten_stack(tracks, ErrorStatusHandler());
         },
-        "tracks"_a);
+        "tracks"_a,
+        R"docstring(Flatten a list of tracks into a single new :class:`.Track`.
+
+This works like flattening a :class:`.Stack`, with the last track in the list on top.  Unlike a stack, disabled tracks in the list are not skipped.
+
+:param list[Track] tracks: The tracks to flatten, from bottom to top.
+
+:returns: The flattened track.
+:rtype: Track
+)docstring");
 
     void _build_any_to_py_dispatch_table();
     _build_any_to_py_dispatch_table();

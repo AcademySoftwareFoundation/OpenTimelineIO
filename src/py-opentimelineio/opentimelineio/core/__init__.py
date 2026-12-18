@@ -76,20 +76,43 @@ __all__ = [
 
 
 def serialize_json_to_string(root, schema_version_targets=None, indent=4):
-    """Serialize root to a json string.  Optionally downgrade resulting schemas
-    to schema_version_targets.
+    """Return an object, and everything it contains, as an OTIO JSON string.
 
-    :param SerializableObject root: root object to serialize
-    :param dict[str, int] schema_version_targets: optional dictionary mapping
-                                                  schema name to desired schema
-                                                  version, for downgrading the
-                                                  result to be compatible with
-                                                  older versions of
-                                                  OpenTimelineIO.
-    :param int indent: number of spaces for each json indentation level. Use -1
-                       for no indentation or newlines.
+    ``root`` is usually a :class:`~SerializableObject`, but it can be any value that
+    OTIO can store in metadata, such as a dictionary or a ``RationalTime``.
 
-    :returns: resulting json string
+    Use ``schema_version_targets`` to write older schema versions, so that the result
+    can be read by an older version of OTIO.  The targets for each OTIO release are in
+    :func:`~opentimelineio.core.release_to_schema_version_map`.  A ``ValueError`` is
+    raised if a schema has no downgrade function for the version requested.
+
+    Sample Code:
+
+    .. code-block:: python
+
+        import opentimelineio as otio
+
+        clip = otio.schema.Clip(name="shot_010")
+        text = otio.core.serialize_json_to_string(clip)
+        print('"OTIO_SCHEMA": "Clip.2"' in text)    # True
+
+        # Write version 1 of the Clip schema instead
+        text = otio.core.serialize_json_to_string(clip, {"Clip": 1})
+        print('"OTIO_SCHEMA": "Clip.1"' in text)    # True
+
+        # Write everything on one line
+        text = otio.core.serialize_json_to_string({"status": "final"}, indent=-1)
+        print(text)                                 # {"status":"final"}
+
+    :param SerializableObject root: The object to write.
+    :param dict[str, int] schema_version_targets: Optional dictionary mapping schema
+                                                  names to the versions to write.
+                                                  Schemas that are not listed are
+                                                  written at their current version.
+    :param int indent: Number of spaces to indent each level.  A negative value writes
+                       everything on one line.
+
+    :returns: The JSON text.
     :rtype: str
     """
     return _serialize_json_to_string(
@@ -105,20 +128,40 @@ def serialize_json_to_file(
         schema_version_targets=None,
         indent=4
 ):
-    """Serialize root to a json file.  Optionally downgrade resulting schemas
-    to schema_version_targets.
+    """Write an object, and everything it contains, to a file as OTIO JSON.
 
-    :param SerializableObject root: root object to serialize
-    :param dict[str, int] schema_version_targets: optional dictionary mapping
-                                                  schema name to desired schema
-                                                  version, for downgrading the
-                                                  result to be compatible with
-                                                  older versions of
-                                                  OpenTimelineIO.
-    :param int indent: number of spaces for each json indentation level. Use -1
-                       for no indentation or newlines.
+    This works like :func:`~opentimelineio.core.serialize_json_to_string`, but writes to
+    a file.  An existing file is overwritten.  To write other file formats, use
+    :func:`opentimelineio.adapters.write_to_file` instead.
 
-    :returns: true for success, false for failure
+    Sample Code:
+
+    .. code-block:: python
+
+        import opentimelineio as otio
+
+        timeline = otio.schema.Timeline(name="my_edit")
+        otio.core.serialize_json_to_file(timeline, "my_edit.otio")
+
+        # Write a file that OTIO 0.14.0 can read
+        releases = otio.core.release_to_schema_version_map()
+        otio.core.serialize_json_to_file(
+            timeline,
+            "my_edit_v14.otio",
+            schema_version_targets=releases["0.14.0"],
+        )
+
+    :param SerializableObject root: The object to write.
+    :param str filename: Path of the file to write.
+    :param dict[str, int] schema_version_targets: Optional dictionary mapping schema
+                                                  names to the versions to write.
+                                                  Schemas that are not listed are
+                                                  written at their current version.
+    :param int indent: Number of spaces to indent each level.  A negative value writes
+                       everything on one line.
+
+    :returns: ``True`` if the file was written.  A file that cannot be opened raises an
+              ``OSError``.
     :rtype: bool
     """
     return _serialize_json_to_file(
@@ -130,19 +173,46 @@ def serialize_json_to_file(
 
 
 def register_type(classobj, schemaname=None):
-    """Decorator for registering a SerializableObject type
+    """Decorator that registers a subclass of :class:`~SerializableObject` as a schema.
 
-    Example:
+    Once a class is registered, OTIO can create it when reading JSON.  Without this,
+    the data is read as an ``UnknownSchema``.
+
+    The class needs a ``_serializable_label``, which is the schema name and version
+    separated by a period, for example ``"Shot.1"``.  Increase the version when the
+    fields change, and see :func:`~opentimelineio.core.upgrade_function_for` for how to
+    keep reading older files.
+
+    Schema names must be unique.  If the name is already registered, the first class is
+    kept and no error is raised.
+
+    Sample Code:
 
     .. code-block:: python
 
-        @otio.core.register_type
-        class SimpleClass(otio.core.SerializableObject):
-          serializable_label = "SimpleClass.2"
-          ...
+        import opentimelineio as otio
 
-    :param typing.Type[SerializableObject] cls: class to register
-    :param str schemaname: Schema name (default: parse from serializable_label)
+        @otio.core.register_type
+        class Shot(otio.core.SerializableObject):
+            _serializable_label = "Shot.1"
+
+            code = otio.core.serializable_field("code", required_type=str)
+
+        shot = Shot()
+        shot.code = "ABC_010"
+        print(shot.schema_name(), shot.schema_version())    # Shot 1
+
+        # Reading the JSON creates a Shot again
+        text = otio.core.serialize_json_to_string(shot)
+        restored = otio.core.deserialize_json_from_string(text)
+        print(type(restored).__name__, restored.code)       # Shot ABC_010
+
+    :param typing.Type[SerializableObject] classobj: The class to register.
+    :param str schemaname: Schema name to use instead of the one in
+                           ``_serializable_label``.  The version is then always 1.
+
+    :returns: The same class.
+    :rtype: typing.Type[SerializableObject]
     """
     label = classobj._serializable_label
     if schemaname is None:
@@ -163,29 +233,49 @@ def register_type(classobj, schemaname=None):
 
 
 def upgrade_function_for(cls, version_to_upgrade_to):
-    """
-    Decorator for identifying schema class upgrade functions.
+    """Decorator that registers a function to upgrade data from an older schema.
 
-    Example:
+    When OTIO reads data that is older than the registered schema version, it runs each
+    upgrade function in order until the data is up to date.  For example, reading
+    version 1 of a version 3 schema runs the upgrade to 2 and then the upgrade to 3.
+
+    The function takes a dictionary of the older fields, and returns a new dictionary of
+    the upgraded fields.  Only the fields that are returned are kept, so include the
+    ones that did not change.  Do not modify and return the dictionary that was passed
+    in, as its contents will be lost.
+
+    An upgrade function is only needed when a field is renamed or its meaning changes.
+    Adding or removing a field does not need one.
+
+    Register the class with :func:`~opentimelineio.core.register_type` first.  Only one
+    function can be registered for each version.  Any others are ignored.
+
+    Sample Code:
 
     .. code-block:: python
 
-        @upgrade_function_for(MyClass, 5)
-        def upgrade_to_version_five(data):
-            pass
+        import opentimelineio as otio
 
-    This will get called to upgrade a schema of MyClass to version 5. MyClass
-    must be a class deriving from :class:`~SerializableObject`.
+        # Version 2 renamed the "shot_code" field to "code"
+        @otio.core.register_type
+        class Shot(otio.core.SerializableObject):
+            _serializable_label = "Shot.2"
 
-    The upgrade function should take a single argument - the dictionary to
-    upgrade, and return a dictionary with the fields upgraded.
+            code = otio.core.serializable_field("code", required_type=str)
 
-    Remember that you don't need to provide an upgrade function for upgrades
-    that add or remove fields, only for schema versions that change the field
-    names.
+        @otio.core.upgrade_function_for(Shot, 2)
+        def upgrade_one_to_two(data):
+            return {"code": data["shot_code"]}
 
-    :param typing.Type[SerializableObject] cls: class to upgrade
-    :param int version_to_upgrade_to: the version to upgrade to
+        # Read version 1 data
+        shot = otio.core.deserialize_json_from_string(
+            '{"OTIO_SCHEMA": "Shot.1", "shot_code": "ABC_010"}'
+        )
+        print(shot.code)                # ABC_010
+        print(shot.schema_version())    # 2
+
+    :param typing.Type[SerializableObject] cls: The class to upgrade.
+    :param int version_to_upgrade_to: The version that the function upgrades to.
     """
 
     def decorator_func(func):
@@ -203,27 +293,52 @@ def upgrade_function_for(cls, version_to_upgrade_to):
 
 
 def downgrade_function_from(cls, version_to_downgrade_from):
-    """
-    Decorator for identifying schema class downgrade functions.
+    """Decorator that registers a function to downgrade data to an older schema.
 
-    Example:
+    Downgrade functions are used when an older version is asked for with the
+    ``schema_version_targets`` argument of
+    :func:`~opentimelineio.core.serialize_json_to_string` or
+    :func:`~opentimelineio.core.serialize_json_to_file`.  Each one goes back a single
+    version, so a function registered for version 5 downgrades from 5 to 4.
+
+    The functions are run in order until the target version is reached.  Unlike upgrade
+    functions, there can be no gaps: a ``ValueError`` is raised if one is missing.
+
+    The function takes a dictionary of the newer fields, and returns a new dictionary of
+    the older fields.  Only the fields that are returned are kept, so include the ones
+    that did not change.  Do not modify and return the dictionary that was passed in, as
+    its contents will be lost.
+
+    Register the class with :func:`~opentimelineio.core.register_type` first.  Only one
+    function can be registered for each version.  Any others are ignored.
+
+    Sample Code:
 
     .. code-block:: python
 
-        @downgrade_function_from(MyClass, 5)
-        def downgrade_from_five_to_four(data):
-            return {"old_attr": data["new_attr"]}
+        import opentimelineio as otio
 
-    This will get called to downgrade a schema of MyClass from version 5 to
-    version 4. MyClass must be a class deriving from
-    :class:`~SerializableObject`.
+        # Version 2 renamed the "shot_code" field to "code"
+        @otio.core.register_type
+        class Shot(otio.core.SerializableObject):
+            _serializable_label = "Shot.2"
 
-    The downgrade function should take a single argument - the dictionary to
-    downgrade, and return a dictionary with the fields downgraded.
+            code = otio.core.serializable_field("code", required_type=str)
 
-    :param typing.Type[SerializableObject] cls: class to downgrade
-    :param int version_to_downgrade_from: the function downgrading from this
-                                          version to (version - 1)
+        @otio.core.downgrade_function_from(Shot, 2)
+        def downgrade_two_to_one(data):
+            return {"shot_code": data["code"]}
+
+        shot = Shot()
+        shot.code = "ABC_010"
+
+        # Write version 1 data
+        text = otio.core.serialize_json_to_string(shot, {"Shot": 1}, indent=-1)
+        print(text)     # {"OTIO_SCHEMA":"Shot.1","shot_code":"ABC_010"}
+
+    :param typing.Type[SerializableObject] cls: The class to downgrade.
+    :param int version_to_downgrade_from: The version that the function downgrades from.
+                                          The result is one version lower.
     """
 
     def decorator_func(func):
@@ -244,42 +359,57 @@ def downgrade_function_from(cls, version_to_downgrade_from):
 
 
 def serializable_field(name, required_type=None, doc=None, default_value=None):
-    """
-    Convenience function for adding attributes to child classes of
-    :class:`~SerializableObject` in such a way that they will be serialized/deserialized
-    automatically.
+    """Create a property that is saved to JSON, for use in a subclass of
+    :class:`~SerializableObject`.
 
-    Use it like this:
+    Use it in the body of a class registered with
+    :func:`~opentimelineio.core.register_type`.  Values can be any type that OTIO can
+    store in metadata, including other OTIO objects.
+
+    If ``required_type`` is given, setting a value of another type raises a
+    ``TypeError``.  ``None`` is always allowed.  The type is not checked when reading
+    JSON.
+
+    ``default_value`` is returned until the field is set.  It is not written to JSON.
+
+    Sample Code:
 
     .. code-block:: python
 
-        @core.register_type
-        class Foo(SerializableObject):
-            bar = serializable_field("bar", required_type=int, doc="example")
+        import opentimelineio as otio
 
-    This would indicate that class "foo" has a serializable field "bar".  So:
+        @otio.core.register_type
+        class Shot(otio.core.SerializableObject):
+            _serializable_label = "Shot.1"
 
-    .. code-block:: python
+            code = otio.core.serializable_field(
+                "code", required_type=str, doc="The shot's code."
+            )
+            status = otio.core.serializable_field(
+                "status", required_type=str, default_value="pending"
+            )
 
-        f = foo()
-        f.bar = "stuff"
+        shot = Shot()
+        shot.code = "ABC_010"
+        print(shot.status)      # pending
 
-        # serialize & deserialize
-        otio_json = otio.adapters.from_name("otio")
-        f2 = otio_json.read_from_string(otio_json.write_to_string(f))
+        # Only fields that have been set are written
+        text = otio.core.serialize_json_to_string(shot, indent=-1)
+        print(text)             # {"OTIO_SCHEMA":"Shot.1","code":"ABC_010"}
 
-        # fields should be equal
-        f.bar == f2.bar
+        # The wrong type raises an error
+        try:
+            shot.code = 10
+        except TypeError:
+            print("code must be a string")
 
-    Additionally, the "doc" field will become the documentation for the
-    property.
+    :param str name: Name of the field in the JSON.  Usually the same as the attribute.
+    :param type required_type: Type that values must have.  Any type is allowed by
+                               default.
+    :param str doc: Documentation for the property.
+    :param Any default_value: Value to return if the field has not been set.
 
-    :param str name: name of the field to add
-    :param type required_type: type required for the field
-    :param str doc: field documentation
-    :param Any default_value: default value to return if no field value is set yet
-
-    :returns: property object
+    :returns: The new property.
     :rtype: :py:class:`property`
     """
 
@@ -304,7 +434,36 @@ def serializable_field(name, required_type=None, doc=None, default_value=None):
 
 
 def deprecated_field():
-    """For marking attributes on a SerializableObject deprecated."""
+    """Create a property that marks an attribute as deprecated, for use in a subclass of
+    :class:`~SerializableObject`.
+
+    Getting or setting the attribute raises a ``DeprecationWarning`` as an error, so
+    code that still uses it stops with an exception.  Use it in place of a
+    :func:`~opentimelineio.core.serializable_field` that should no longer be used.
+    Objects that were saved with the old field can still be read.
+
+    Sample Code:
+
+    .. code-block:: python
+
+        import opentimelineio as otio
+
+        @otio.core.register_type
+        class Shot(otio.core.SerializableObject):
+            _serializable_label = "Shot.1"
+
+            code = otio.core.serializable_field("code", required_type=str)
+            shot_code = otio.core.deprecated_field()
+
+        shot = Shot()
+        try:
+            shot.shot_code = "ABC_010"
+        except DeprecationWarning:
+            print("shot_code is deprecated, use code")
+
+    :returns: The new property.
+    :rtype: :py:class:`property`
+    """
 
     def getter(self):
         raise DeprecationWarning

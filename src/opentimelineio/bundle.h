@@ -29,9 +29,11 @@ namespace bundle {
 
     /// @brief This enumeration provides the media reference policy.
     ///
-    /// Note that the policy is not applied to missing references. For
-    /// example, if you have a timeline with missing references, those do not
-    /// count as errors when the policy is set to error_if_not_file.
+    /// Note that the policy is not applied to missing or generator
+    /// references, which have no media to bundle. For example, if you have a
+    /// timeline with missing references, those do not count as errors when the
+    /// policy is set to error_if_not_file, and a generator reference is kept
+    /// as it is whatever the policy.
     enum MediaReferencePolicy
     {
         error_if_not_file,

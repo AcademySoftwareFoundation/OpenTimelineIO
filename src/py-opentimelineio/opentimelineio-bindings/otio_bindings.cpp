@@ -310,7 +310,7 @@ PYBIND11_MODULE(_otio, m)
     m.def(
         "set_type_record",
         &set_type_record,
-        "serializable_obejct"_a,
+        "serializable_object"_a,
         "schema_name"_a);
     m.def(
         "install_external_keepalive_monitor",

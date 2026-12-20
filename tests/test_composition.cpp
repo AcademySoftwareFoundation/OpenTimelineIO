@@ -85,15 +85,51 @@ main(int argc, char** argv)
         assertEqual(stack->range_of_child(clip, &error), TimeRange());
         assertEqual(error.outcome, OTIO_NS::ErrorStatus::NOT_DESCENDED_FROM);
         assertEqual(stack->range_of_child(clip), TimeRange());
-        assertEqual(
-            stack->trimmed_range_of_child(clip).value(),
-            TimeRange());
+        assertFalse(stack->trimmed_range_of_child(clip).has_value());
 
         error = OTIO_NS::ErrorStatus();
-        stack->trimmed_range_of_child(clip, &error);
+        assertFalse(stack->trimmed_range_of_child(clip, &error).has_value());
         assertEqual(
             error.outcome,
             OTIO_NS::ErrorStatus::NOT_DESCENDED_FROM);
+    });
+
+    tests.add_test("test_trimmed_out_child", [] {
+        SerializableObject::Retainer<Stack> stack  = new Stack;
+        SerializableObject::Retainer<Track> track  = new Track;
+        SerializableObject::Retainer<Clip>  clip_a = new Clip(
+            "a",
+            nullptr,
+            TimeRange(RationalTime(0, 24), RationalTime(10, 24)));
+        SerializableObject::Retainer<Clip> clip_b = new Clip(
+            "b",
+            nullptr,
+            TimeRange(RationalTime(0, 24), RationalTime(10, 24)));
+        track->append_child(clip_a);
+        track->append_child(clip_b);
+        stack->append_child(track);
+        const TimeRange trim(RationalTime(0, 24), RationalTime(5, 24));
+
+        // Trimmed out by the parent.
+        track->set_source_range(trim);
+        OTIO_NS::ErrorStatus error;
+        assertFalse(track->trimmed_range_of_child(clip_b, &error).has_value());
+        assertFalse(is_error(error));
+        assertFalse(clip_b->trimmed_range_in_parent(&error).has_value());
+        assertFalse(is_error(error));
+        assertFalse(track->trimmed_range_of_child(clip_b).has_value());
+
+        // Trimmed out by an ancestor.
+        track->set_source_range(std::nullopt);
+        stack->set_source_range(trim);
+        assertFalse(stack->trimmed_range_of_child(clip_b, &error).has_value());
+        assertFalse(is_error(error));
+
+        // Not trimmed out.
+        auto range = stack->trimmed_range_of_child(clip_a, &error);
+        assertFalse(is_error(error));
+        assertTrue(range.has_value());
+        assertEqual(*range, trim);
     });
 
     tests.add_test("test_trimmed_range_of_nested_child", [] {

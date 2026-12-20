@@ -376,7 +376,7 @@ Composition::trimmed_range_of_child(
     auto parents = _path_from_child(child, error_status);
     if (parents.empty() || is_error(error_status))
     {
-        return TimeRange();
+        return std::nullopt;
     }
 
     std::optional<TimeRange> result_range;
@@ -388,14 +388,24 @@ Composition::trimmed_range_of_child(
         const int index = parent->index_of_child(current, error_status);
         if (is_error(error_status))
         {
-            return TimeRange();
+            return std::nullopt;
         }
 
-        auto parent_range =
-            parent->trimmed_range_of_child_at_index(index, error_status);
-        if (is_error(error_status))
+        // A child trimmed out by its parent is not an error.
+        ErrorStatus range_error_status;
+        auto        parent_range =
+            parent->trimmed_range_of_child_at_index(index, &range_error_status);
+        if (range_error_status.outcome == ErrorStatus::INVALID_TIME_RANGE)
         {
-            return TimeRange();
+            return std::nullopt;
+        }
+        if (is_error(range_error_status))
+        {
+            if (error_status)
+            {
+                *error_status = range_error_status;
+            }
+            return std::nullopt;
         }
 
         if (!result_range)

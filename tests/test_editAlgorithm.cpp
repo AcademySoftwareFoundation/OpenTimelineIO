@@ -620,6 +620,43 @@ main(int argc, char** argv)
             TimeRange(RationalTime(48.0, 24.0), RationalTime(24.0, 24.0)));
     });
 
+    tests.add_test("test_edit_overwrite_trimmed_out", [] {
+        // Create a track with two clips, trimmed to the second clip.
+        SerializableObject::Retainer<Clip> clip_0 = new Clip(
+            "clip_0",
+            nullptr,
+            TimeRange(RationalTime(0.0, 24.0), RationalTime(10.0, 24.0)));
+        SerializableObject::Retainer<Clip> clip_1 = new Clip(
+            "clip_1",
+            nullptr,
+            TimeRange(RationalTime(0.0, 24.0), RationalTime(10.0, 24.0)));
+        SerializableObject::Retainer<Track> track = new Track();
+        track->append_child(clip_0);
+        track->append_child(clip_1);
+        track->set_source_range(
+            TimeRange(RationalTime(10.0, 24.0), RationalTime(10.0, 24.0)));
+
+        // Overwrite starting in the trimmed out clip.
+        SerializableObject::Retainer<Clip> clip_2 = new Clip(
+            "clip_2",
+            nullptr,
+            TimeRange(RationalTime(0.0, 24.0), RationalTime(10.0, 24.0)));
+        OTIO_NS::ErrorStatus error_status;
+        algo::overwrite(
+            clip_2,
+            track,
+            TimeRange(RationalTime(5.0, 24.0), RationalTime(10.0, 24.0)),
+            true,
+            nullptr,
+            &error_status);
+
+        // Asserts.
+        assertEqual(
+            error_status.outcome,
+            OTIO_NS::ErrorStatus::INVALID_TIME_RANGE);
+        assertEqual(track->children().size(), 2);
+    });
+
     tests.add_test("test_edit_overwrite_1", [] {
         // Create a track with one clip.
         SerializableObject::Retainer<Clip> clip_0 = new Clip(

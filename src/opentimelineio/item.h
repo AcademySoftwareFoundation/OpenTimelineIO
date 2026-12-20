@@ -101,6 +101,9 @@ public:
     OTIO_API TimeRange visible_range(ErrorStatus* error_status = nullptr) const;
 
     /// @brief Return the trimmed range of the item in the parent's time.
+    ///
+    /// Returns std::nullopt if the item is trimmed out entirely, or if
+    /// there is an error.
     OTIO_API std::optional<TimeRange>
              trimmed_range_in_parent(ErrorStatus* error_status = nullptr) const;
 

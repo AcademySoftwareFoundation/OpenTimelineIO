@@ -1318,9 +1318,12 @@ class TrackTest(unittest.TestCase, otio_test_utils.OTIOAssertions):
             )
         )
 
-        # should be trimmed out, at the moment, the sentinel for that is None
+        # should be trimmed out, the index based method raises, and the
+        # others return None
         with self.assertRaises(ValueError):
             track.trimmed_range_of_child_at_index(0)
+        self.assertIsNone(track.trimmed_range_of_child(track[0]))
+        self.assertIsNone(track[0].trimmed_range_in_parent())
 
         not_nothing = track.trimmed_range_of_child_at_index(1)
         self.assertEqual(not_nothing, track.source_range)
@@ -1333,9 +1336,8 @@ class TrackTest(unittest.TestCase, otio_test_utils.OTIOAssertions):
 
         with self.assertRaises(ValueError):
             track.trimmed_range_of_child_at_index(1)
-
-        with self.assertRaises(ValueError):
-            track[1].trimmed_range_in_parent()
+        self.assertIsNone(track.trimmed_range_of_child(track[1]))
+        self.assertIsNone(track[1].trimmed_range_in_parent())
 
         not_nothing = track.trimmed_range_of_child_at_index(0)
         self.assertEqual(not_nothing, track.source_range)

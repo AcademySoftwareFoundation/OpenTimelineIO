@@ -133,8 +133,15 @@ overwrite(
                 *error_status = ErrorStatus::NOT_AN_ITEM;
             return;
         }
-        TimeRange item_range =
-            composition->trimmed_range_of_child(items.front()).value();
+        const auto first_range =
+            composition->trimmed_range_of_child(items.front());
+        if (!first_range)
+        {
+            if (error_status)
+                *error_status = ErrorStatus::INVALID_TIME_RANGE;
+            return;
+        }
+        TimeRange item_range = *first_range;
         if (1 == items.size() && item_range.contains(range, 0.0))
         {
             auto first_item = items.front();
@@ -225,8 +232,15 @@ overwrite(
             TimeRange last_source_range;
             if (items.size() >= 1)
             {
-                item_range =
-                    composition->trimmed_range_of_child(items.back()).value();
+                const auto last_range =
+                    composition->trimmed_range_of_child(items.back());
+                if (!last_range)
+                {
+                    if (error_status)
+                        *error_status = ErrorStatus::INVALID_TIME_RANGE;
+                    return;
+                }
+                item_range = *last_range;
                 if (item_range.end_time_inclusive()
                     > range.end_time_inclusive())
                 {
@@ -517,8 +531,8 @@ slice(
         if (auto transition = dynamic_cast<Transition*>(neighbors.second.value))
         {
             const auto transition_range =
-                track->trimmed_range_of_child(transition).value();
-            if (transition_range.contains(time))
+                track->trimmed_range_of_child(transition);
+            if (transition_range && transition_range->contains(time))
             {
                 transitions.push_back(transition);
             }
@@ -526,8 +540,8 @@ slice(
         if (auto transition = dynamic_cast<Transition*>(neighbors.first.value))
         {
             const auto transition_range =
-                track->trimmed_range_of_child(transition).value();
-            if (transition_range.contains(time))
+                track->trimmed_range_of_child(transition);
+            if (transition_range && transition_range->contains(time))
             {
                 transitions.push_back(transition);
             }
@@ -828,10 +842,18 @@ fill(
         return;
     }
 
-    const TimeRange clip_range   = item->trimmed_range();
-    const TimeRange gap_range    = gap->trimmed_range();
-    TimeRange    gap_track_range = track->trimmed_range_of_child(gap).value();
-    RationalTime duration        = clip_range.duration();
+    const auto gap_track_range_opt = track->trimmed_range_of_child(gap);
+    if (!gap_track_range_opt)
+    {
+        if (error_status)
+            *error_status = ErrorStatus::INVALID_TIME_RANGE;
+        return;
+    }
+
+    const TimeRange clip_range      = item->trimmed_range();
+    const TimeRange gap_range       = gap->trimmed_range();
+    TimeRange       gap_track_range = *gap_track_range_opt;
+    RationalTime    duration        = clip_range.duration();
 
     switch (reference_point)
     {

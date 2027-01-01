@@ -99,7 +99,7 @@ jobs:
       # Codecov merges this with the coverage from the Python tests
       - name: Upload coverage to Codecov
         if: matrix.os == env.GH_COV_OS && matrix.shared == 'OFF' && github.actor != env.GH_DEPENDABOT
-        uses: codecov/codecov-action@57e3a136b779b570ffcdbf80b3bdc90e7fab3de2 # v6.0.0
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: ${{ env.OTIO_BUILD_DIR }}/coverage.filtered.info
           disable_search: true
@@ -214,7 +214,7 @@ jobs:
         run: make lcov
       - name: Upload coverage to Codecov
         if: matrix.python-version == env.GH_COV_PY && matrix.os == env.GH_COV_OS && github.actor != env.GH_DEPENDABOT
-        uses: codecov/codecov-action@57e3a136b779b570ffcdbf80b3bdc90e7fab3de2 # v6.0.0
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           flags: py-unittests
           name: py-opentimelineio-codecov
